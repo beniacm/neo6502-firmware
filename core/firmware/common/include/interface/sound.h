@@ -62,6 +62,15 @@ void SNDStartup(void);
 int SNDGetNoteCount(int channelID);
 
 uint8_t SFXPlay(int channelID,int effect);
+
+uint8_t RSDSetRegisters(uint16_t address);                                  // Retro (one bit) sound
+void RSDReset(void);
+int RSDGetSample(void);
+
+void IRQSetFrameInterrupt(bool on);                                         // Frame interrupt
+void IRQFrameTick(void);
+void IRQAcknowledge(void);
+void CPUSetIRQLine(bool on);                                                // true pulls IRQ low
 #endif
 
 // ***************************************************************************************

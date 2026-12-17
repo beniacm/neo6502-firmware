@@ -47,6 +47,10 @@ void TIMECRITICAL(DSPHandler)(uint8_t *cBlock, uint8_t *memory)
 	uint16_t u3;
 	SOUND_UPDATE su;
 	bool b1;
+	if (*DCOMMAND == 0) {  														// Writing 0 to the control port
+		IRQAcknowledge();  														// acknowledges a frame interrupt.
+		return;
+	}
 	*DERROR = 0;                                                                // Clear error state.
 	cmd = *DCOMMAND; 															// Get the command.
 	*DCOMMAND = 0;					     										// Clear the message indicating completion.
@@ -79,6 +83,8 @@ void DSPReset(void) {
 	MSEInitialise();  															// Mouse first, before starting graphics.
 	CURInitialise();
 	RSCReset();  														// No retro screen
+	RSDReset();  														// or retro sound,
+	IRQSetFrameInterrupt(false);  										// or frame interrupt
 	GFXSetMode(0);                                                              // Initialise graphics
 	SPRReset();                                                                 // Reset sprites.
 	LOGDrawLogo();                                                              // Draw logo

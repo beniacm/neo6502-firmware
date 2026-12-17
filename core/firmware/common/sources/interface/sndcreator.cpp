@@ -82,6 +82,7 @@ int16_t SNDGetNextSample(void) {
     if (channelsActive > 1) {                                                       // If >= 2 channels scale output by 75% to reduce clipping.
         level = level * 3 / 4;  
     }
+    level += RSDGetSample();                                                        // Retro sound
     if (level < -127) level = -127;                                                 // Clip into range
     if (level > 127) level = 127;
   	return level;

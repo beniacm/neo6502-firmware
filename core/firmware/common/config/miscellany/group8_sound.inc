@@ -75,3 +75,15 @@ GROUP 8 Sound
     DOCUMENTATION
         This returns the number of channels in Parameter #0
 
+    FUNCTION 9 Retro Sound
+        *DERROR = RSDSetRegisters(DSPGetInt16(DCOMMAND,4));
+    DOCUMENTATION
+        Plays one bit sound, as old machines made it, from 13 bytes of registers at the address in Parameters:0,1
+        (0 turns it off). The audio code reads them at every sample, so a program changes the sound by storing
+        into them. +0 mode: 0 silent, 1 pattern, 2 stream. +1 pattern, shifted out top bit first, round and round
+        (the PET's VIA shift register). +2,3 pattern bit time in microseconds. +4,5 stream address and +6,7 stream
+        bytes left: the bytes are played top bit first, and the address and count move on as they go; set the
+        count to 0 before changing the address. +8,9 stream bit time in microseconds: while non-zero the stream
+        clock runs in every mode, counting bits in +10,11, so a program can keep time with it; the stream is heard
+        only in mode 2. +12 volume, 0 to 127.
+

@@ -99,6 +99,7 @@ static void __not_in_flash_func(_scanline_callback)(void) {
 	if (lineCounter == FRAME_HEIGHT) {
 		frameCounter++;
 		lineCounter = 0;
+		IRQFrameTick();  														// Frame interrupt, if on
 		uint8_t xHit,yHit;
 		cursorEnabled = MSEGetCursorDrawInformation(&xCursor,&yCursor); 		// Get cursor info this frame.
 		cursorImage = CURGetCurrent(&xHit,&yHit);

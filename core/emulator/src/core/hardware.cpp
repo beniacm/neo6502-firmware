@@ -115,6 +115,7 @@ void HWReset(void) {
 void HWSync(void) {
 	TICKProcess();
 	frameCount++;
+	IRQFrameTick();  																// Frame interrupt, if on
 	RSCSync();
 }
 

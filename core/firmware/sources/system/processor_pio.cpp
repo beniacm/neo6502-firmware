@@ -21,6 +21,13 @@
 #include "system/wdc65C02cpu.h"
 #include "sm0_memory_emulation_with_clock.pio.h"
 
+//
+//      The frame interrupt drives the 6502's IRQ line (low = interrupt).
+//
+void __time_critical_func(CPUSetIRQLine)(bool on) {
+    gpio_put(_IRQ_PIN, on ? 0 : 1);
+}
+
 void initPio() {
     uint offset = 0;
 

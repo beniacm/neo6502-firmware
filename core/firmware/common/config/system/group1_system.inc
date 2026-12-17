@@ -81,4 +81,13 @@ GROUP 1 System
         DPARAMS[2] = VERSION_PATCH;                
     DOCUMENTATION
         Reads the current version Major.Minor.Patch into Parameters:0..2 These values are guaranteed to be in the range 0.255
+
+    FUNCTION 12 Frame Interrupt
+        IRQSetFrameInterrupt(DPARAMS[0] != 0);
+    DOCUMENTATION
+        If Parameter:0 is non-zero, the 6502's IRQ line is pulled low at the start of every video frame, 60 times
+        a second; zero turns this off. The handler, whose address goes in the vector at \$FFFE, must write 0 to
+        the control port (\$FF00) before it returns: the line stays low until then. Frames that pass while the
+        6502 is held up, up to 8, are each still interrupted, so a 60Hz clock or a music player kept by the
+        handler does not lose time.
         

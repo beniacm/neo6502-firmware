@@ -54,7 +54,16 @@ void CPUReset6502(void) {
 //
 // *******************************************************************************************************************************
 
+static volatile bool irqLine = false;  												// Frame interrupt line
+
+void CPUSetIRQLine(bool on) {
+	irqLine = on;
+}
+
 BYTE8 CPUExecute6502(void) {
+	if (irqLine && interruptDisableFlag == 0) {  									// IRQ taken between instructions
+		irqCode();Cycles(7);
+	}
 	BYTE8 opcode = Fetch();															// Fetch opcode.
 	BYTE8 forceSync = 0;
 	switch(opcode) {																// Execute it.
