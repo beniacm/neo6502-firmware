@@ -44,6 +44,7 @@ static void _USBSCollect(void) {
 }
 
 static void _USBSService(void) {
+	if (PCLIsActive()) return;  												// No USB host on a PC link
 	if (tuh_task_event_ready()) tuh_task_ext(0,false);
 	_USBSCollect();
 }

@@ -136,7 +136,7 @@ void tuh_hid_report_received_cb(uint8_t dev_addr, uint8_t instance, uint8_t cons
 
 void KBDInitialise(void) {
     for (int i = 0;i < KBD_MAX_KEYCODE;i++) lastReport[i] = 0;                  // No keys currently known
-    tusb_init();
+    PCLInitialise();                                                            // USB host, or device on a PC
 }
 
 // ***************************************************************************************
@@ -160,7 +160,9 @@ uint32_t GMPReadDigitalController(uint8_t index) {
 // ***************************************************************************************
 
 void __time_critical_func(KBDSync)(void) {
-    if (tuh_task_event_ready()) {
+    if (PCLIsActive()) {                                                        // Device on a PC
+        PCLSync();
+    } else if (tuh_task_event_ready()) {
       tuh_task_ext(0, false);
     }
     

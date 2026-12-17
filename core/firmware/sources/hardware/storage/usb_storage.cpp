@@ -44,7 +44,24 @@ void STOInitialise(void) {
 //
 // ***************************************************************************************
 
+static bool pcl_disk = false;                                                   // The PC link's disk is drive 0
+
 void STOSynchronise(void) {
+    if (PCLIsActive()) {                                                        // Storage from the PC
+        CONWriteString("PC Storage\r");
+        if (PCLDiskSize() > 0) {
+            pcl_disk = true;
+            if (f_mount(&msc_fatfs_volumes[0], "0:", 1) == FR_OK) {
+                f_chdrive("0:");f_chdir("/");
+                msc_inquiry_complete = true;
+            } else {
+                CONWriteString("PC disk: no FAT volume\r");
+            }
+        } else {
+            CONWriteString("PC link: no disk served\r");
+        }
+        return;
+    }
     CONWriteString("USB Storage\r");
     uint16_t timeOut = 2000;
     while (!msc_inquiry_complete && timeOut > 0) {
@@ -152,6 +169,7 @@ static DRESULT disk_transfer_result(BYTE pdrv, bool submitted) {
 }
 
 DSTATUS disk_status(BYTE pdrv) {
+    if (PCLIsActive()) return (pdrv == 0 && pcl_disk) ? 0 : STA_NODISK;
     if (pdrv >= FF_VOLUMES || msc_volume_dev_addr[pdrv] == 0) return STA_NODISK;
     return tuh_msc_mounted(msc_volume_dev_addr[pdrv]) ? 0 : STA_NODISK;
 }
@@ -163,6 +181,7 @@ DSTATUS disk_initialize(BYTE pdrv) {
 
 DRESULT disk_read(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count) {
     if (pdrv >= FF_VOLUMES) return RES_PARERR;
+    if (PCLIsActive()) return (pdrv == 0 && pcl_disk && PCLDiskRead(buff, sector, count)) ? RES_OK : RES_ERROR;
     uint8_t const dev_addr = msc_volume_dev_addr[pdrv];
     uint8_t const lun = 0;
     msc_volume_busy[pdrv] = true;msc_volume_ok[pdrv] = false;
@@ -172,6 +191,7 @@ DRESULT disk_read(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count) {
 
 DRESULT disk_write(BYTE pdrv, const BYTE *buff, LBA_t sector, UINT count) {
     if (pdrv >= FF_VOLUMES) return RES_PARERR;
+    if (PCLIsActive()) return (pdrv == 0 && pcl_disk && PCLDiskWrite(buff, sector, count)) ? RES_OK : RES_ERROR;
     uint8_t const dev_addr = msc_volume_dev_addr[pdrv];
     uint8_t const lun = 0;
     msc_volume_busy[pdrv] = true;msc_volume_ok[pdrv] = false;
@@ -181,6 +201,15 @@ DRESULT disk_write(BYTE pdrv, const BYTE *buff, LBA_t sector, UINT count) {
 
 DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void *buff) {
     if (pdrv >= FF_VOLUMES) return RES_PARERR;
+    if (PCLIsActive()) {                                                        // The PC's disk image
+        switch (cmd) {
+            case CTRL_SYNC:         return RES_OK;
+            case GET_SECTOR_COUNT:  *((LBA_t *)buff) = (LBA_t)PCLDiskSize();return RES_OK;
+            case GET_SECTOR_SIZE:   *((WORD *)buff) = 512;return RES_OK;
+            case GET_BLOCK_SIZE:    *((DWORD *)buff) = 1;return RES_OK;
+            default:                return RES_PARERR;
+        }
+    }
     uint8_t const dev_addr = msc_volume_dev_addr[pdrv];
     uint8_t const lun = 0;
     switch (cmd) {

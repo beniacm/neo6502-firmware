@@ -31,7 +31,7 @@ target_sources(firmware PRIVATE main.cpp
     #       Hardware sources
     #
     hardware/dvi_320x240x256.cpp  hardware/usbdriver.cpp  hardware/timer.cpp  hardware/sound.cpp
-    hardware/fileimplementation.cpp hardware/tick.cpp hardware/serial.cpp hardware/ports.cpp hardware/usbserial.cpp
+    hardware/fileimplementation.cpp hardware/tick.cpp hardware/serial.cpp hardware/ports.cpp hardware/usbserial.cpp hardware/pclink.cpp
     hardware/GamepadController.cpp ${PADSOURCES}
 
     #
@@ -79,6 +79,7 @@ target_link_libraries(firmware
     hardware_pio
     pico_stdlib
     pico_multicore
+    pico_unique_id
     pico_util
     pico_mem_ops
     hardware_i2c

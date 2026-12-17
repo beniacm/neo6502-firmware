@@ -18,6 +18,12 @@ bool USBSSetControlLines(bool dtr,bool rts);  									// Modem control lines
 bool USBSWrite(const uint8_t *data,uint16_t size);  							// Send bytes
 uint16_t USBSAvailable(void);  													// Bytes waiting
 uint16_t USBSRead(uint8_t *data,uint16_t size);  								// Read up to size bytes
+bool PCLIsActive(void);  														// PC link (USB device mode) ?
+void PCLInitialise(void);  														// Choose device or host role
+void PCLSync(void);  															// Poll the PC link
+uint32_t PCLDiskSize(void);  													// The PC's disk, in sectors
+bool PCLDiskRead(uint8_t *buffer,uint32_t lba,uint32_t count);
+bool PCLDiskWrite(const uint8_t *buffer,uint32_t lba,uint32_t count);
 void USBSReset(void);  															// Discard buffered input
 
 #endif
