@@ -91,6 +91,7 @@ static void CONDrawCharacter(uint16_t x,uint16_t y,uint16_t ch,uint16_t fcol,uin
 // ***************************************************************************************
 
 void CONClearScreen(void) {
+	if (RSCConsoleWrite(CC_CLS)) return;  									// The console is on a retro screen
 	graphMode->xCursor = graphMode->yCursor = 0;  								// Home cursor
 	if (graphMode->xGSize != 0) {  												// Graphics present ?
 		if (SPRSpritesInUse()) {  												// Sprites present, only delete that layer
@@ -118,6 +119,8 @@ void CONClearScreen(void) {
 // ***************************************************************************************
 
 uint8_t CONSetCursorPosition(uint8_t x,uint8_t y) {
+	uint8_t error;
+	if (RSCConsoleSetCursor(x,y,&error)) return error;  						// The console is on a retro screen
 	if (x >= graphMode->xCSize || y >= graphMode->yCSize) return 1;  			// Range error
 	graphMode->xCursor = x;  													// Set new position.
 	graphMode->yCursor = y;
@@ -125,6 +128,7 @@ uint8_t CONSetCursorPosition(uint8_t x,uint8_t y) {
 }
 
 void CONGetCursorPosition(uint8_t* x, uint8_t* y) {
+	if (RSCConsoleGetCursor(x,y)) return;  										// The console is on a retro screen
 	*x = graphMode->xCursor;
 	*y = graphMode->yCursor;
 }
@@ -136,6 +140,7 @@ void CONGetCursorPosition(uint8_t* x, uint8_t* y) {
 // ***************************************************************************************
 
 void CONGetScreenSizeChars(uint8_t* width, uint8_t* height) {
+	if (RSCConsoleActive()) { *width = 40;*height = 25;return; }  				// The console is on a retro screen
 	*width = graphMode->xCSize;
 	*height = graphMode->yCSize;
 }
@@ -258,6 +263,7 @@ void CONSetCursorVisible(uint8_t vFlag) {
 // ***************************************************************************************
 
 void CONReverseCursorBlock(void) {
+	if (RSCConsoleWrite(CC_REVERSE)) return;  									// The console is on a retro screen
 	if (graphMode->isCursorVisible != 0) {
 		for (int y = 0;y < graphMode->fontHeight;y++) {
 			uint8_t *p = graphMode->graphicsMemory + 
@@ -329,6 +335,7 @@ static void CONInsertCharacter(void) {
 // ***************************************************************************************
 
 void CONWrite(int c) {
+	if (RSCConsoleWrite(c)) return;  										// The console is on a retro screen
 	RSCTouch();  														// A retro screen is drawn over it again
 
 	switch (c) {

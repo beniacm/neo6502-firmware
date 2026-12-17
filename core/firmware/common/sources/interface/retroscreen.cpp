@@ -26,6 +26,15 @@
 //          +7      border colour  (fills rows 0..19 and 220..239)
 //          +8..11  background colours 0..3 ($D021..$D024). PET text uses
 //                  +8 as the paper and +9 as the ink colour.
+//          +12     console: bit 0 set sends the console to the screen (text
+//                  modes 1..4), bit 1 set: the character set has lower case
+//                  letters at 1..26 and capitals at 65..90 (else letters of
+//                  either case are drawn as 1..26)
+//          +13     colour of the console's text in colour memory (C64 modes)
+//
+//      With the console on, characters written to the console are stored as
+//      screen codes in screen memory, at a 40 x 25 cursor of its own, as the
+//      PET and C64 screen editors did; the screen scrolls in 6502 memory.
 //
 //      Colours are written to the low 4 bits of each pixel, which keeps the
 //      sprite layer in the high 4 bits, so palette entries 0..15 are the
@@ -36,13 +45,15 @@
 #include "common.h"
 
 #define RSC_TOP     (20)                                                        // First display line used.
-#define RSC_REGS    (12)                                                        // Size of the register block.
+#define RSC_REGS    (14)                                                        // Size of the register block.
 
 static uint16_t rscRegisters = 0;                                               // Register block address, 0 = off.
 static uint32_t rscLastHash = 0;                                                // Hash of what was last drawn.
 static int      rscLastFrame = -1;                                              // Frame last checked.
 static bool     rscForce = true;                                                // Redraw even if unchanged.
 static uint32_t rscExpand[256][2];                                              // Bits -> $0F per set pixel, 4 a word.
+static uint8_t  rscX = 0,rscY = 0;                                              // Console cursor.
+static bool     rscCursorShown = false;                                         // Cursor block on.
 
 // ***************************************************************************************
 //
@@ -123,20 +134,21 @@ static void _RSCDraw(uint8_t *r) {
             uint8_t cram = _RSCByte(colour + cell) & 15;
             uint8_t *p = graphicsMemory + (RSC_TOP + row * 8) * 320 + col * 8;
             uint8_t c[4];
+            uint8_t flip = (rscCursorShown && (r[12] & 1) && mode <= 4 && row == rscY && col == rscX) ? 0xFF : 0;
             for (int line = 0;line < 8;line++,p += 320) {
                 uint8_t bits;
                 switch(mode) {
                     case 1:                                                     // PET: 128 glyphs, bit 7 inverts
-                        bits = _RSCByte(chars + (code & 0x7F) * 8 + line);
+                        bits = _RSCByte(chars + (code & 0x7F) * 8 + line) ^ flip;
                         if (code & 0x80) bits ^= 0xFF;
                         _RSCHires(p,bits,_RSCFour(bg[1]),_RSCFour(bg[0]));
                         break;
                     case 2:                                                     // C64 text
-                        bits = _RSCByte(chars + code * 8 + line);
+                        bits = _RSCByte(chars + code * 8 + line) ^ flip;
                         _RSCHires(p,bits,_RSCFour(cram),_RSCFour(bg[0]));
                         break;
                     case 3:                                                     // C64 multicolour text
-                        bits = _RSCByte(chars + code * 8 + line);
+                        bits = _RSCByte(chars + code * 8 + line) ^ flip;
                         if (cram & 8) {
                             c[0] = bg[0];c[1] = bg[1];c[2] = bg[2];c[3] = cram & 7;
                             _RSCMulti(p,bits,c);
@@ -145,7 +157,7 @@ static void _RSCDraw(uint8_t *r) {
                         }
                         break;
                     case 4:                                                     // C64 extended background colour
-                        bits = _RSCByte(chars + (code & 0x3F) * 8 + line);
+                        bits = _RSCByte(chars + (code & 0x3F) * 8 + line) ^ flip;
                         _RSCHires(p,bits,_RSCFour(cram),_RSCFour(bg[code >> 6]));
                         break;
                     case 5:                                                     // C64 bitmap: screen nibbles
@@ -172,10 +184,125 @@ static uint32_t _RSCHash(uint8_t *r) {
     uint16_t chars = r[3] | (r[4] << 8);
     uint16_t colour = r[5] | (r[6] << 8);
     uint32_t h = _RSCHashArea(2166136261u,rscRegisters,RSC_REGS);
+    h = (h ^ (rscX + (rscY << 8) + (rscCursorShown << 16))) * 16777619u;     // The console cursor
     h = _RSCHashArea(h,screen,1000);
     if (mode >= 2 && mode != 5) h = _RSCHashArea(h,colour,1000);
     uint16_t size = (mode == 1) ? 1024 : (mode >= 5) ? 8000 : (mode == 4) ? 512 : 2048;
     return _RSCHashArea(h,chars,size);
+}
+
+// ***************************************************************************************
+//
+//                      The console, on a text mode screen
+//
+// ***************************************************************************************
+
+bool RSCConsoleActive(void) {
+    if (rscRegisters == 0) return false;
+    uint8_t mode = _RSCByte(rscRegisters);
+    return mode >= 1 && mode <= 4 && (_RSCByte(rscRegisters + 12) & 1) != 0;
+}
+
+static bool _RSCConsoleOn(void) {
+    if (rscRegisters == 0) return false;
+    uint8_t mode = _RSCByte(rscRegisters);
+    return mode >= 1 && mode <= 4 && (_RSCByte(rscRegisters + 12) & 1) != 0;
+}
+
+static uint8_t _RSCScreenCode(int c,bool lowerCase) {
+    if (c >= 'a' && c <= 'z') return c - 0x60;                                  // 1..26 in either set
+    if (c >= 'A' && c <= 'Z') return lowerCase ? c : c - 0x40;                  // 65..90 or 1..26
+    if (c >= 0x40 && c <= 0x5E) return c - 0x40;                                // @ [ \ ] ^
+    switch(c) {
+        case '_':   return 0x64;                                                // A low line
+        case '`':   return 0x27;
+        case '{':   return 0x1B;
+        case '|':   return 0x5D;                                                // A vertical line
+        case '}':   return 0x1D;
+        case '~':   return 0x2D;
+    }
+    return (uint8_t)c;                                                          // 32..63 are the same
+}
+
+static void _RSCPut(uint16_t offset,uint8_t code) {
+    uint16_t screen = _RSCWord(rscRegisters + 1);
+    uint16_t colour = _RSCWord(rscRegisters + 5);
+    cpuMemory[(uint16_t)(screen + offset)] = code;
+    if (_RSCByte(rscRegisters) >= 2) cpuMemory[(uint16_t)(colour + offset)] = _RSCByte(rscRegisters + 13) & 15;
+}
+
+static void _RSCMove(uint16_t to,uint16_t from,uint16_t count) {               // Screen (and colour) cells.
+    uint16_t screen = _RSCWord(rscRegisters + 1);
+    uint16_t colour = _RSCWord(rscRegisters + 5);
+    bool hasColour = _RSCByte(rscRegisters) >= 2;
+    for (uint16_t i = 0;i < count;i++) {
+        uint16_t t = (to < from) ? to + i : to + count - 1 - i;                 // Either direction
+        uint16_t f = (to < from) ? from + i : from + count - 1 - i;
+        cpuMemory[(uint16_t)(screen + t)] = cpuMemory[(uint16_t)(screen + f)];
+        if (hasColour) cpuMemory[(uint16_t)(colour + t)] = cpuMemory[(uint16_t)(colour + f)];
+    }
+}
+
+static void _RSCLineFeed(void) {
+    if (++rscY == 25) {                                                         // Scroll up a line
+        rscY = 24;
+        _RSCMove(0,40,960);
+        for (int i = 0;i < 40;i++) _RSCPut(960 + i,0x20);
+    }
+}
+
+//
+//      Returns true if the console is on the retro screen, and so has dealt with c.
+//
+bool RSCConsoleWrite(int c) {
+    if (!_RSCConsoleOn()) return false;
+    switch(c) {
+        case CC_LEFT:   if (rscX-- == 0) rscX = 39;break;
+        case CC_RIGHT:  if (++rscX == 40) rscX = 0;break;
+        case CC_UP:     rscY = (rscY + 24) % 25;break;
+        case CC_DOWN:   rscY = (rscY + 1) % 25;break;
+        case CC_HOME:   rscX = rscY = 0;break;
+        case CC_TAB:    do { RSCConsoleWrite(' '); } while (rscX % 8 != 0);break;
+        case CC_LF:     _RSCLineFeed();break;
+        case CC_ENTER:  rscX = 0;_RSCLineFeed();break;
+        case CC_REVERSE:rscCursorShown = !rscCursorShown;break;
+        case CC_CLS:
+            for (int i = 0;i < 1000;i++) _RSCPut(i,0x20);
+            rscX = rscY = 0;
+            break;
+        case CC_BACKSPACE:                                                      // Back, and close up the line
+            if (rscX == 0) {
+                if (rscY == 0) break;
+                rscY--;rscX = 39;
+            } else {
+                rscX--;
+            }
+            _RSCMove(rscY * 40 + rscX,rscY * 40 + rscX + 1,39 - rscX);
+            _RSCPut(rscY * 40 + 39,0x20);
+            break;
+        default:
+            if (c >= ' ' && c < 127) {
+                _RSCPut(rscY * 40 + rscX,_RSCScreenCode(c,(_RSCByte(rscRegisters + 12) & 2) != 0));
+                if (++rscX == 40) { rscX = 0;_RSCLineFeed(); }
+            } else if (c >= 0x80 && c < 0x90) {                                 // Text colour
+                cpuMemory[(uint16_t)(rscRegisters + 13)] = c & 15;
+            }
+            break;
+    }
+    return true;
+}
+
+bool RSCConsoleSetCursor(uint8_t x,uint8_t y,uint8_t *error) {
+    if (!_RSCConsoleOn()) return false;
+    *error = (x >= 40 || y >= 25) ? 1 : 0;
+    if (*error == 0) { rscX = x;rscY = y; }
+    return true;
+}
+
+bool RSCConsoleGetCursor(uint8_t *x,uint8_t *y) {
+    if (!_RSCConsoleOn()) return false;
+    *x = rscX;*y = rscY;
+    return true;
 }
 
 // ***************************************************************************************
@@ -197,6 +324,7 @@ uint8_t RSCSetRegisters(uint16_t address) {
     if (address > 0x10000 - RSC_REGS) return 1;
     rscRegisters = address;
     rscForce = true;
+    rscX = rscY = 0;rscCursorShown = false;                                     // Console cursor home
     return 0;
 }
 

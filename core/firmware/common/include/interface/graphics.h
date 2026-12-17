@@ -40,6 +40,10 @@ uint8_t RSCSetRegisters(uint16_t address);
 void RSCUpdate(bool force);
 void RSCSync(void);
 void RSCTouch(void);
+bool RSCConsoleActive(void);
+bool RSCConsoleWrite(int c);
+bool RSCConsoleSetCursor(uint8_t x,uint8_t y,uint8_t *error);
+bool RSCConsoleGetCursor(uint8_t *x,uint8_t *y);
 void RNDStartMode0(struct GraphicsMode *gMode);
 
 void GFXSetMode(int Mode);  													// General.g

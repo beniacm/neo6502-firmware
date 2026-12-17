@@ -136,14 +136,17 @@ GROUP 5 Graphics
         *DERROR = RSCSetRegisters(DSPGetInt16(DCOMMAND,4));
     DOCUMENTATION
         Shows a character or bitmap screen kept in 6502 memory, as on the Commodore PET or the C64 (VIC-II).
-        Parameters:0,1 are the address of a 12 byte register block, or 0 to stop. Once a frame, if anything
+        Parameters:0,1 are the address of a 14 byte register block, or 0 to stop. Once a frame, if anything
         changed, the screen is drawn into display lines 20..219 as 40 x 25 cells of 8 x 8 pixels.
 
         Register block: +0 mode (0 off, 1 PET text, 2 C64 text, 3 C64 multicolour text, 4 C64 extended
         background colour text, 5 C64 bitmap, 6 C64 multicolour bitmap); +1,2 screen memory (1000 bytes);
         +3,4 character set (PET 128 x 8 bytes, codes 128..255 inverted; C64 256 x 8) or bitmap (8000 bytes);
         +5,6 colour memory (1000 bytes, C64 modes); +7 border colour; +8..11 background colours 0..3
-        (PET: +8 paper, +9 ink). The registers are read every frame. Colours 0..15 are palette entries,
+        (PET: +8 paper, +9 ink); +12 console flags: bit 0 sends the console to the screen in text modes
+        (screen codes in screen memory, its own 40 x 25 cursor, scrolling in 6502 memory, like the PET and C64
+        screen editors), bit 1 says the character set has lower case at 1..26 and capitals at 65..90;
+        +13 console text colour (C64 modes). The registers are read every frame. Colours 0..15 are palette entries,
         written to the low 4 bits of each pixel so sprites stay visible.
 
     FUNCTION 69 Update Retro Screen
