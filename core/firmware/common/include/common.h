@@ -70,6 +70,7 @@
 #include "interface/sprites.h"
 #include "interface/tilemap.h"
 #include "interface/serial.h"
+#include "interface/usbserial.h"
 #include "interface/turtle.h"
 #include "interface/locale.h"
 #include "interface/ports.h"

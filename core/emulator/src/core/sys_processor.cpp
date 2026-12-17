@@ -167,6 +167,9 @@ void CPUReset(void) {
 			if (strncmp(command,"path:",5) == 0) {  								// Set storage path
 				HWSetDefaultPath(command+5);
 			}
+			if (strncmp(command,"usbserial:",10) == 0) {  							// Host serial port as the
+				USBSOpenHostPort(command+10);  										// USB serial adapter.
+			}
 			if (strcmp(command,"trace") == 0) { 									// Dump every CPU instruction to stdout.
 				traceMode = true;
 			}

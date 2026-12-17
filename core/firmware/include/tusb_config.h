@@ -50,7 +50,16 @@
 #define CFG_TUH_ENUMERATION_BUFSIZE 256
 
 #define CFG_TUH_HUB                 1
-#define CFG_TUH_CDC                 0
+#define CFG_TUH_CDC                 1 // a USB serial adapter (e.g. ESP32 WiFi bridge)
+#define CFG_TUH_CDC_FTDI            1
+#define CFG_TUH_CDC_CP210X          1
+#define CFG_TUH_CDC_CH34X           1
+#define CFG_TUH_CDC_PL2303          1
+#define CFG_TUH_CDC_RX_BUFSIZE      512
+#define CFG_TUH_CDC_TX_BUFSIZE      256
+// 115200 8N1 when the adapter is plugged in. The control lines are left alone:
+// on ESP32 boards DTR/RTS drive EN and BOOT.
+#define CFG_TUH_CDC_LINE_CODING_ON_ENUM { 115200, CDC_LINE_CODING_STOP_BITS_1, CDC_LINE_CODING_PARITY_NONE, 8 }
 #define CFG_TUH_HID                 4 // typical keyboard + mouse device can have 3-4 HID interfaces
 #define CFG_TUH_MIDI                0 // there will be at most one MIDIStreaming Interface descriptor
 #define CFG_TUH_MSC                 1

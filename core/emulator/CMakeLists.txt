@@ -118,6 +118,7 @@ add_executable(neo WIN32
 	src/core/hardware.cpp
 	src/core/6502.cpp
 	src/core/serial_tcp.cpp
+	src/core/usbserial_emu.cpp
 	${FIRMWARE_SOURCES}
 	${GEN}/6502/__6502support.h ${GEN}/6502/__6502mnemonics.h ${GEN}/6502/__6502opcodes.h
 	${GEN}/hid2sdl.h

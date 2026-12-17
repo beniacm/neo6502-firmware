@@ -17,5 +17,6 @@ void HWSync(void);
 void HWQueueKeyboardEvent(int sdlCode,int isPress);
 void HWSetDefaultPath(const char *defaultPath);
 void HWUpdateMouse(void);
+void USBSOpenHostPort(const char *device);
 
 #endif

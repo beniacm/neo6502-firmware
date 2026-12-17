@@ -1,6 +1,23 @@
 # neo6502-firmware
 Firmware and emulators for the Neo6502 retro-computer
 
+> **This fork** adds **USB serial adapters** on the USB host port, so an ESP32 running
+> [ESP-AT](https://github.com/espressif/esp-at) can be plugged in as a **WiFi bridge**
+> (UEXT stays free). Everything else is unchanged upstream firmware.
+>
+> * USB serial adapters: CDC ACM, CP210x, CH34x, FTDI and PL2303 (TinyUSB CDC host), 115200 8N1
+>   when plugged in; DTR/RTS are left alone, because they reset ESP32 boards.
+> * API **group 14, USB Serial**: status with vendor/product ID, speed, write byte/block,
+>   read byte/block, bytes waiting (2 KB buffer), DTR/RTS, clear input. See
+>   `core/firmware/common/config/system/group14_usbserial.inc` and `api-listing.md`.
+> * Emulator option `usbserial:<device>` uses a serial port of the PC (Linux/macOS),
+>   e.g. `neo usbserial:/dev/ttyUSB0`, so programs can be tried with the real ESP32.
+>
+> Pre-built firmware (`.uf2`), with Tali Forth 2 for the Neo6502 and its WiFi words
+> (`wifi.fs`), is in the releases of
+> [beniacm/TaliForth2](https://github.com/beniacm/TaliForth2/releases), which also
+> explains how to flash ESP-AT on the ESP32.
+
 ## The home page
 
 The main documentation is at:
