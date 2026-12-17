@@ -34,6 +34,12 @@ extern struct GraphicsMode gMode;
 
 void RNDSetPalette(uint8_t colour,uint8_t r,uint8_t g,uint8_t b); 				// Implementation specific.
 int  RNDGetFrameCount(void);
+
+void RSCReset(void);  														// Retro (PET / C64) screens.
+uint8_t RSCSetRegisters(uint16_t address);
+void RSCUpdate(bool force);
+void RSCSync(void);
+void RSCTouch(void);
 void RNDStartMode0(struct GraphicsMode *gMode);
 
 void GFXSetMode(int Mode);  													// General.g

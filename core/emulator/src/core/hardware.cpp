@@ -115,6 +115,7 @@ void HWReset(void) {
 void HWSync(void) {
 	TICKProcess();
 	frameCount++;
+	RSCSync();
 }
 
 int  RNDGetFrameCount(void) {

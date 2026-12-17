@@ -329,6 +329,7 @@ static void CONInsertCharacter(void) {
 // ***************************************************************************************
 
 void CONWrite(int c) {
+	RSCTouch();  														// A retro screen is drawn over it again
 
 	switch (c) {
 

@@ -1,0 +1,240 @@
+// ***************************************************************************************
+// ***************************************************************************************
+//
+//      Name :      retroscreen.cpp
+//      Purpose :   Character and bitmap screens read from 6502 memory, as on the
+//                  Commodore PET and the C64's VIC-II.
+//
+// ***************************************************************************************
+// ***************************************************************************************
+//
+//      The 6502 program keeps a register block in its own memory and passes its
+//      address with group 5 function 68. Once a frame the screen, character set
+//      or bitmap and colour memory are read from 6502 memory and drawn into the
+//      320x240 display, rows 20..219 (200 lines, 40 x 25 cells of 8 x 8), when
+//      anything they depend on has changed. The registers are read every frame,
+//      so a program changes colours or the mode just by writing them.
+//
+//      Register block:
+//          +0      mode: 0 off, 1 PET text, 2 C64 text, 3 C64 multicolour text,
+//                  4 C64 extended background colour text, 5 C64 bitmap,
+//                  6 C64 multicolour bitmap
+//          +1,2    screen memory, 1000 bytes (bitmap modes: the colour nibbles)
+//          +3,4    character set (PET: 128 x 8 bytes, C64: 256 x 8) or bitmap
+//                  (8000 bytes, laid out in cells as on the C64)
+//          +5,6    colour memory, 1000 bytes, low nibble (C64 modes)
+//          +7      border colour  (fills rows 0..19 and 220..239)
+//          +8..11  background colours 0..3 ($D021..$D024). PET text uses
+//                  +8 as the paper and +9 as the ink colour.
+//
+//      Colours are written to the low 4 bits of each pixel, which keeps the
+//      sprite layer in the high 4 bits, so palette entries 0..15 are the
+//      colours. PET codes $80..$FF are drawn inverted, as the PET did.
+//
+// ***************************************************************************************
+
+#include "common.h"
+
+#define RSC_TOP     (20)                                                        // First display line used.
+#define RSC_REGS    (12)                                                        // Size of the register block.
+
+static uint16_t rscRegisters = 0;                                               // Register block address, 0 = off.
+static uint32_t rscLastHash = 0;                                                // Hash of what was last drawn.
+static int      rscLastFrame = -1;                                              // Frame last checked.
+static bool     rscForce = true;                                                // Redraw even if unchanged.
+static uint32_t rscExpand[256][2];                                              // Bits -> $0F per set pixel, 4 a word.
+
+// ***************************************************************************************
+//
+//                                      Helpers
+//
+// ***************************************************************************************
+
+static inline uint8_t _RSCByte(uint16_t a) { return cpuMemory[a]; }
+static inline uint16_t _RSCWord(uint16_t a) { return cpuMemory[a] | (cpuMemory[(uint16_t)(a+1)] << 8); }
+
+static uint32_t _RSCHashArea(uint32_t h,uint16_t address,uint16_t size) {
+    while (size--) {
+        h = (h ^ cpuMemory[address++]) * 16777619u;                             // FNV-1a, wraps at $FFFF
+    }
+    return h;
+}
+
+static void _RSCSetupExpand(void) {
+    for (int b = 0;b < 256;b++) {
+        uint32_t w[2] = { 0,0 };
+        for (int i = 0;i < 8;i++) {                                             // Pixel 0 = bit 7 = lowest address
+            if (b & (0x80 >> i)) w[i >> 2] |= 0x0Fu << ((i & 3) * 8);
+        }
+        rscExpand[b][0] = w[0];rscExpand[b][1] = w[1];
+    }
+}
+
+//
+//      8 pixels from a bit pattern: ink where set, paper where clear.
+//
+static inline void _RSCHires(uint8_t *p,uint8_t bits,uint32_t ink4,uint32_t paper4) {
+    uint32_t *w = (uint32_t *)p;
+    uint32_t m0 = rscExpand[bits][0],m1 = rscExpand[bits][1];
+    w[0] = (w[0] & 0xF0F0F0F0u) | (m0 & ink4) | (~m0 & paper4);
+    w[1] = (w[1] & 0xF0F0F0F0u) | (m1 & ink4) | (~m1 & paper4);
+}
+
+//
+//      8 pixels from a multicolour pattern: 4 double-wide pixels, bit pairs
+//      selecting colours c[0..3].
+//
+static inline void _RSCMulti(uint8_t *p,uint8_t bits,const uint8_t *c) {
+    for (int i = 0;i < 4;i++) {
+        uint8_t col = c[(bits >> 6) & 3];
+        p[0] = (p[0] & 0xF0) | col;
+        p[1] = (p[1] & 0xF0) | col;
+        p += 2;bits <<= 2;
+    }
+}
+
+static inline uint32_t _RSCFour(uint8_t c) { return (c & 0x0F) * 0x01010101u; }
+
+static void _RSCFillRows(int y,int count,uint8_t colour) {
+    uint8_t *p = graphicsMemory + y * 320;
+    for (int i = 0;i < count * 320;i++) p[i] = (p[i] & 0xF0) | (colour & 0x0F);
+}
+
+// ***************************************************************************************
+//
+//                                  Draw the screen
+//
+// ***************************************************************************************
+
+static void _RSCDraw(uint8_t *r) {
+    uint8_t mode = r[0];
+    uint16_t screen = r[1] | (r[2] << 8);
+    uint16_t chars = r[3] | (r[4] << 8);
+    uint16_t colour = r[5] | (r[6] << 8);
+    uint8_t bg[4] = { (uint8_t)(r[8] & 15),(uint8_t)(r[9] & 15),(uint8_t)(r[10] & 15),(uint8_t)(r[11] & 15) };
+
+    _RSCFillRows(0,RSC_TOP,r[7]);                                               // Border, top and bottom.
+    _RSCFillRows(RSC_TOP+200,240-200-RSC_TOP,r[7]);
+
+    for (int row = 0;row < 25;row++) {
+        for (int col = 0;col < 40;col++) {
+            int cell = row * 40 + col;
+            uint8_t code = _RSCByte(screen + cell);
+            uint8_t cram = _RSCByte(colour + cell) & 15;
+            uint8_t *p = graphicsMemory + (RSC_TOP + row * 8) * 320 + col * 8;
+            uint8_t c[4];
+            for (int line = 0;line < 8;line++,p += 320) {
+                uint8_t bits;
+                switch(mode) {
+                    case 1:                                                     // PET: 128 glyphs, bit 7 inverts
+                        bits = _RSCByte(chars + (code & 0x7F) * 8 + line);
+                        if (code & 0x80) bits ^= 0xFF;
+                        _RSCHires(p,bits,_RSCFour(bg[1]),_RSCFour(bg[0]));
+                        break;
+                    case 2:                                                     // C64 text
+                        bits = _RSCByte(chars + code * 8 + line);
+                        _RSCHires(p,bits,_RSCFour(cram),_RSCFour(bg[0]));
+                        break;
+                    case 3:                                                     // C64 multicolour text
+                        bits = _RSCByte(chars + code * 8 + line);
+                        if (cram & 8) {
+                            c[0] = bg[0];c[1] = bg[1];c[2] = bg[2];c[3] = cram & 7;
+                            _RSCMulti(p,bits,c);
+                        } else {
+                            _RSCHires(p,bits,_RSCFour(cram),_RSCFour(bg[0]));
+                        }
+                        break;
+                    case 4:                                                     // C64 extended background colour
+                        bits = _RSCByte(chars + (code & 0x3F) * 8 + line);
+                        _RSCHires(p,bits,_RSCFour(cram),_RSCFour(bg[code >> 6]));
+                        break;
+                    case 5:                                                     // C64 bitmap: screen nibbles
+                        bits = _RSCByte(chars + cell * 8 + line);
+                        _RSCHires(p,bits,_RSCFour(code >> 4),_RSCFour(code & 15));
+                        break;
+                    case 6:                                                     // C64 multicolour bitmap
+                        bits = _RSCByte(chars + cell * 8 + line);
+                        c[0] = bg[0];c[1] = code >> 4;c[2] = code & 15;c[3] = cram;
+                        _RSCMulti(p,bits,c);
+                        break;
+                }
+            }
+        }
+    }
+}
+
+//
+//      Hash of everything the picture depends on, to skip unchanged frames.
+//
+static uint32_t _RSCHash(uint8_t *r) {
+    uint8_t mode = r[0];
+    uint16_t screen = r[1] | (r[2] << 8);
+    uint16_t chars = r[3] | (r[4] << 8);
+    uint16_t colour = r[5] | (r[6] << 8);
+    uint32_t h = _RSCHashArea(2166136261u,rscRegisters,RSC_REGS);
+    h = _RSCHashArea(h,screen,1000);
+    if (mode >= 2 && mode != 5) h = _RSCHashArea(h,colour,1000);
+    uint16_t size = (mode == 1) ? 1024 : (mode >= 5) ? 8000 : (mode == 4) ? 512 : 2048;
+    return _RSCHashArea(h,chars,size);
+}
+
+// ***************************************************************************************
+//
+//                                  Public interface
+//
+// ***************************************************************************************
+
+void RSCReset(void) {
+    rscRegisters = 0;
+}
+
+//
+//      Set the register block address (0 turns it off). Returns non-zero on error.
+//
+uint8_t RSCSetRegisters(uint16_t address) {
+    static bool expandReady = false;
+    if (!expandReady) { _RSCSetupExpand();expandReady = true; }
+    if (address > 0x10000 - RSC_REGS) return 1;
+    rscRegisters = address;
+    rscForce = true;
+    return 0;
+}
+
+//
+//      Draw now if anything changed (or always, if forced).
+//
+void RSCUpdate(bool force) {
+    if (rscRegisters == 0) return;
+    uint8_t r[RSC_REGS];
+    for (int i = 0;i < RSC_REGS;i++) r[i] = _RSCByte(rscRegisters + i);
+    if (r[0] == 0 || r[0] > 6) return;                                          // Off, or not a mode
+    uint32_t h = _RSCHash(r);
+    if (h == rscLastHash && !force && !rscForce) return;
+    rscLastHash = h;rscForce = false;
+    _RSCDraw(r);
+}
+
+//
+//      Something else drew on the display: draw the retro screen again next frame.
+//
+void RSCTouch(void) {
+    rscForce = true;
+}
+
+//
+//      Called from the polling loop: at most once a frame.
+//
+void RSCSync(void) {
+    if (rscRegisters == 0) return;
+    int frame = RNDGetFrameCount();
+    if (frame == rscLastFrame) return;
+    rscLastFrame = frame;
+    RSCUpdate(false);
+}
+
+// ***************************************************************************************
+//
+//      Date        Revision
+//      ====        ========
+//
+// ***************************************************************************************

@@ -64,6 +64,7 @@ void TIMECRITICAL(DSPHandler)(uint8_t *cBlock, uint8_t *memory)
 void TIMECRITICAL(DSPSync)(void) 
 {
 	KBDSync();
+	RSCSync();  														// Retro screen, once a frame
 }
 
 // ***************************************************************************************
@@ -77,6 +78,7 @@ void DSPReset(void) {
 	MEMInitialiseMemory();                                                      // Set up memory, load kernel ROM
 	MSEInitialise();  															// Mouse first, before starting graphics.
 	CURInitialise();
+	RSCReset();  														// No retro screen
 	GFXSetMode(0);                                                              // Initialise graphics
 	SPRReset();                                                                 // Reset sprites.
 	LOGDrawLogo();                                                              // Draw logo
