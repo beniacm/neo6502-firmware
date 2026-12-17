@@ -28,7 +28,9 @@ typedef unsigned int   LONG32;														// 32 bit type.
 //
 // *******************************************************************************************************************************
 
+#ifndef CYCLE_RATE  																// (-DCYCLE_RATE=1000000: a 1MHz 6502)
 #define CYCLE_RATE 		(62*1024*1024/10)											// Cycles per second (6.25Mhz)
+#endif
 #define FRAME_RATE		(60)														// Frames per second (60 same as DVI)
 #define CYCLES_PER_FRAME (CYCLE_RATE / FRAME_RATE)									// Cycles per frame
 

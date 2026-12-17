@@ -14,6 +14,8 @@
 
 void HWReset(void);
 void HWSync(void);
+void HWStartRecording(const char *name);
+bool HWRecording(void);
 void HWQueueKeyboardEvent(int sdlCode,int isPress);
 void HWSetDefaultPath(const char *defaultPath);
 void HWUpdateMouse(void);

@@ -22,7 +22,6 @@ static int keyMapping[16];															// Mapping for control keys to key valu
 static int inRunMode = -1;															// Non zero when free Running
 static int lastKey,currentKey;														// Last and Current key state
 static int stepBreakPoint;															// Extra breakpoint used for step over.
-static Uint32 nextFrame = 0;														// Time of next frame.
 static int frameCount = 0;
 
 #define FRAMESKIP 	(0)
@@ -131,8 +130,11 @@ int GFXXRender(SDL_Surface *surface) {
 		if (frameRate == 0) {														// Run code with step breakpoint, maybe.
 			inRunMode = 0;															// Break has occurred.
 		} else {
-			while (SDL_GetTicks() < nextFrame) {};									// Wait for frame timer to elapse.
-			nextFrame = SDL_GetTicks() + 1000 / frameRate;							// And calculate the next sync time.
+			static Uint64 nextFrameNS = 0;  											// Frame times in nanoseconds, kept
+			Uint64 now = SDL_GetTicksNS();  											// from frame to frame: 1000/60 in
+			if (nextFrameNS == 0 || now > nextFrameNS + 100000000) nextFrameNS = now;  // whole ms ran 62.5 frames a second.
+			while (SDL_GetTicksNS() < nextFrameNS) {};								// Wait for frame timer to elapse.
+			nextFrameNS += 1000000000 / frameRate;  									// And the next sync time.
 		}
 		addressSettings[0] = DEBUG_HOMEPC();
 	}	

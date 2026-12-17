@@ -112,9 +112,46 @@ void HWReset(void) {
 //
 // *******************************************************************************************************************************
 
+// *******************************************************************************************************************************
+//
+//		Recording: every frame, the screen (320x240 RGB24) to <name>.rgb and its 735 sound samples
+//		(44.1kHz, signed 16 bit) to <name>.pcm, so picture and sound stay in step however fast the
+//		emulator runs. <name>.rgb may be a named pipe into ffmpeg. The sound card gets silence.
+//
+// *******************************************************************************************************************************
+
+static FILE *recordVideo = NULL,*recordSound = NULL;
+
+void HWStartRecording(const char *name) {
+	char path[512];
+	snprintf(path,sizeof(path),"%s.pcm",name);
+	recordSound = fopen(path,"wb");
+	snprintf(path,sizeof(path),"%s.rgb",name);
+	recordVideo = fopen(path,"wb");
+	if (recordVideo == NULL || recordSound == NULL) {
+		fprintf(stderr,"Cannot record to %s\n",name);exit(1);
+	}
+}
+
+bool HWRecording(void) {
+	return recordVideo != NULL;
+}
+
+static void _HWRecordFrame(void) {
+	static uint8_t rgb[320*240*3];
+	uint8_t palette[256*3];
+	for (int i = 0;i < 256;i++) GFXGetPalette(i,&palette[i*3],&palette[i*3+1],&palette[i*3+2]);
+	for (int i = 0;i < 320*240;i++) memcpy(rgb+i*3,palette+gMode.graphicsMemory[i]*3,3);
+	fwrite(rgb,1,sizeof(rgb),recordVideo);
+	int16_t sound[735];
+	for (int i = 0;i < 735;i++) sound[i] = (int16_t)(SNDGetNextSample() / 128.0 * INT16_MAX);
+	fwrite(sound,sizeof(int16_t),735,recordSound);
+}
+
 void HWSync(void) {
 	TICKProcess();
 	frameCount++;
+	if (recordVideo != NULL) _HWRecordFrame();
 	IRQFrameTick();  																// Frame interrupt, if on
 	RSCSync();
 }
@@ -128,6 +165,10 @@ int  RNDGetFrameCount(void) {
 //												Read 100Hz timer
 //
 // *******************************************************************************************************************************
+
+uint32_t TMRReadMicroseconds(void) {  											// Emulated time, which the
+	return (uint32_t)((uint64_t)CPUGetCycleCount() * 1000000 / CYCLE_RATE);  		// frames keep in step with
+}
 
 uint32_t TMRRead(void) {
 	return GFXTimer() / 10;

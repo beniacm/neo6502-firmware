@@ -71,6 +71,8 @@ void IRQSetFrameInterrupt(bool on);                                         // F
 void IRQFrameTick(void);
 void IRQAcknowledge(void);
 void CPUSetIRQLine(bool on);                                                // true pulls IRQ low
+uint32_t CPUGetCycleCount(void);                                            // 6502 cycles run
+uint32_t TMRReadMicroseconds(void);
 #endif
 
 // ***************************************************************************************

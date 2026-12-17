@@ -90,4 +90,15 @@ GROUP 1 System
         the control port (\$FF00) before it returns: the line stays low until then. Frames that pass while the
         6502 is held up, up to 8, are each still interrupted, so a 60Hz clock or a music player kept by the
         handler does not lose time.
+
+    FUNCTION 13 Cycles and Time
+        u1 = CPUGetCycleCount();
+        DPARAMS[0] = u1 & 0xFF;DPARAMS[1] = (u1 >> 8) & 0xFF;DPARAMS[2] = (u1 >> 16) & 0xFF;DPARAMS[3] = u1 >> 24;
+        u1 = TMRReadMicroseconds();
+        DPARAMS[4] = u1 & 0xFF;DPARAMS[5] = (u1 >> 8) & 0xFF;DPARAMS[6] = (u1 >> 16) & 0xFF;DPARAMS[7] = u1 >> 24;
+    DOCUMENTATION
+        Reads the number of cycles the 6502 has run into Parameters:0..3, and a clock counting microseconds into
+        Parameters:4..7, both 32 bits, low byte first. Time the 6502 spends held up does not count as cycles.
+        Together they let a program run at the speed of a slower machine: the 6502 does as many cycles of work
+        as the other machine would have, then waits until that machine would have finished.
         

@@ -28,6 +28,17 @@ void __time_critical_func(CPUSetIRQLine)(bool on) {
     gpio_put(_IRQ_PIN, on ? 0 : 1);
 }
 
+//
+//      6502 cycles executed: every bus cycle passes through the loop below. The
+//      count is taken when the 6502 calls the API, the only time it is read.
+//
+static uint32_t cyclesHigh = 0;
+static uint32_t cyclesAtCall = 0;
+
+uint32_t CPUGetCycleCount(void) {
+    return cyclesAtCall;
+}
+
 void initPio() {
     uint offset = 0;
 
@@ -90,6 +101,7 @@ void __time_critical_func(CPUExecute)(void) {
             
             if ((uint8_t)value.value == 0x00) {
                 if (value.data.address == cp) {
+                    cyclesAtCall = (cyclesHigh << 16) | count;
                     DSPHandler(cpuMemory + controlPort, cpuMemory);
                 }
             }
@@ -101,6 +113,7 @@ void __time_critical_func(CPUExecute)(void) {
         }
         
         if (!count++) {
+            cyclesHigh++;
             DSPSync();
         }
     }

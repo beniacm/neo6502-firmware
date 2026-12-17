@@ -27,6 +27,11 @@
 // *******************************************************************************************************************************
 
 LONG32 cycles;																		// Cycle Count.
+static uint32_t cyclesBefore = 0;
+
+uint32_t CPUGetCycleCount(void) {  													// 6502 cycles run
+	return cyclesBefore + cycles;
+}
 static int argumentCount;
 static char **argumentList;
 static bool useDebuggerKeys = false;  												// Use the debugger keys.
@@ -173,6 +178,9 @@ void CPUReset(void) {
 			if (strcmp(command,"trace") == 0) { 									// Dump every CPU instruction to stdout.
 				traceMode = true;
 			}
+			if (strncmp(command,"record:",7) == 0) {  								// Record video and sound,
+				HWStartRecording(command+7);  										// a frame at a time
+			}
 			if (strcmp(command,"exitonreset") == 0) { 								// Reset exits, so tests can finish.
 				exitOnReset = true;
 			}
@@ -233,6 +241,7 @@ BYTE8 CPUExecuteInstruction(void) {
 
 	int cycleMax = CYCLES_PER_FRAME; 	
 	if (cycles < cycleMax && forceSync == 0) return 0;								// Not completed a frame.
+	cyclesBefore += cycles;  														// Cycles of earlier frames
 	cycles = 0;																		// Reset cycle counter.
 	HWSync();																		// Update any hardware
 	return FRAME_RATE;																// Return frame rate.

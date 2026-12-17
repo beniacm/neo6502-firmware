@@ -40,8 +40,8 @@ static void audioCallback(void* userdata,SDL_AudioStream *stream,int additional,
 	int samples = additional / (int)sizeof(int16_t);								// Samples wanted.
 	while (samples > 0) {
 		int count = (samples < 512) ? samples : 512;
-		for (int i = 0;i < count;i++) {
-			buffer[i] = (int16_t)(SNDGetNextSample() / 128.0 * INT16_MAX);
+		for (int i = 0;i < count;i++) {  											// (A recording takes the
+			buffer[i] = HWRecording() ? 0 : (int16_t)(SNDGetNextSample() / 128.0 * INT16_MAX);  // samples)
 		}
 		SDL_PutAudioStreamData(stream,buffer,count * (int)sizeof(int16_t));
 		samples -= count;
