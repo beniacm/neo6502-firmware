@@ -35,14 +35,33 @@ start
 	ldx 	#$ff
 	txs
 
-	jsr 	KSendMessage  					; beep
-	.byte 	8,3
+	lda 	#41 							; Esc (USB key code 41) held down:
+	sta 	DParameters 					; no autoexec.neo
+	jsr 	KSendMessage
+	.byte 	1,2
 	jsr 	KWaitMessage
+	lda 	DParameters
+	bne 	NoAutoExec
 
+	lda 	#AutoExec & $FF 				; load BASIC, then autoexec.neo if
+	sta 	DParameters 					; there is one: a .neo program runs
+	lda 	#AutoExec >> 8 					; (no start-up beep)
+	sta 	DParameters+1
+	lda 	#$FF 							; no .neo: load to graphics memory
+	sta 	DParameters+2
+	sta 	DParameters+3
+	jsr 	KChainBasicProgram 				; nothing happens if it is missing
+	jmp 	(0)								; start BASIC.
+
+NoAutoExec:
 	jsr 	KSendMessage  					; call "Load BASIC"
 	.byte 	1,3
 	jsr 	KWaitMessage
 	jmp 	(0)								; and start it.
+
+AutoExec:
+	.byte 	12
+	.text 	"autoexec.neo"
 
 	.include 	"support.asm"
 

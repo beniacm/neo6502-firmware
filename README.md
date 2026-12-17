@@ -1,7 +1,7 @@
 # neo6502-firmware
 Firmware and emulators for the Neo6502 retro-computer
 
-> **This fork** adds **USB serial adapters** on the USB host port, so an ESP32 running
+> **This fork** adds **USB serial adapters** on the USB host port and an **autoexec.neo**, so an ESP32 running
 > [ESP-AT](https://github.com/espressif/esp-at) can be plugged in as a **WiFi bridge**
 > (UEXT stays free). Everything else is unchanged upstream firmware.
 >
@@ -10,6 +10,9 @@ Firmware and emulators for the Neo6502 retro-computer
 > * API **group 14, USB Serial**: status with vendor/product ID, speed, write byte/block,
 >   read byte/block, bytes waiting (2 KB buffer), DTR/RTS, clear input. See
 >   `core/firmware/common/config/system/group14_usbserial.inc` and `api-listing.md`.
+> * Start-up: no beep, and `autoexec.neo` on the storage runs if there is one (BASIC is
+>   loaded first, so a program that returns ends up in BASIC). Hold Esc during reset to
+>   skip it.
 > * Emulator option `usbserial:<device>` uses a serial port of the PC (Linux/macOS),
 >   e.g. `neo usbserial:/dev/ttyUSB0`, so programs can be tried with the real ESP32.
 >
