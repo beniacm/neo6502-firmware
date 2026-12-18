@@ -109,3 +109,61 @@ GROUP 8 Sound
         starts, and the setting is not kept. Off, the notes still play (their timing and the HDMI sound are as before),
         only the output is silent: for sound over HDMI alone, or for quiet. The emulator returns 1 and changes nothing.
 
+    FUNCTION 12 Voice Play
+        *DERROR = SNDVoicePlay(DPARAMS);
+    DOCUMENTATION
+        Starts a note on one of the eight voices at once. Parameter:0 is the voice, 0 to 7, or 255 for a voice that
+        is free (or else the quietest that a playing song does not use): the voice taken is returned there.
+        Parameters:1,2 are the pitch, a note number with a fraction in the low byte (60.0 is middle C, 69.0 is 440 Hz),
+        Parameter:3 the loudness, 0 to 127, Parameter:4 the pan, signed (-128 left, 0 middle, 127 right), and
+        Parameters:5,6,7 the address of an instrument (low, high, bank), all 0 for a plain square wave. The first
+        four voices are also the four channels of the functions above.
+
+        An instrument is 16 bytes, read when the note starts: +0 wave (0 pulse, 1 noise, 2 triangle, 3 sawtooth,
+        4 samples); +1 attack (high nibble) and decay (low), +2 sustain level (high nibble) and release (low), all
+        as in the SID sound chip; +3 pulse width of 256 (0: square); +4,5 pulse width swing and its speed in 1/16 Hz;
+        +6,7,8 vibrato depth in 1/16 semitone, speed in 1/4 Hz and delay in 10 ms; +9 arpeggio (two nibbles, semitones
+        above the note for the second and third step) and +10 its step time in ms; +11,12 pitch sweep, signed, in
+        1/16 semitone a second; +13 pan, signed; +14 loudness (0: 255); +15 zero. An instrument of samples goes on:
+        +16,17,18 address of the samples (signed bytes; low, high, bank), +19,20,21 their number, +22,23,24 where
+        the loop starts ($FFFFFF: played once), +25,26 the samples a second that sound as note 60, +27 zero.
+        Banks: 0 is 6502 memory, 1 or $90 the graphics RAM, 2 and 3 or $80 and $81 the display memory, $A0 on the
+        flash store. A note sounds until it is released (function 13), its samples end or its sustain level is 0.
+
+    FUNCTION 13 Voice Release
+        *DERROR = SNDVoiceRelease(DPARAMS[0]);
+    DOCUMENTATION
+        Lets go the note of the voice in Parameter:0, or of every voice for 255: it dies away at its release rate.
+
+    FUNCTION 14 Voice Set
+        *DERROR = SNDVoiceSet(DPARAMS[0],DPARAMS[1],DSPGetInt16(DCOMMAND,6));
+    DOCUMENTATION
+        Changes the sounding note of the voice in Parameter:0. Parameter:1 says what: 0 its pitch, 1 its loudness,
+        2 its pan. Parameters:2,3 are the new value.
+
+    FUNCTION 15 Song
+        *DERROR = SNDSong(DPARAMS);
+    DOCUMENTATION
+        Plays music by itself, also while the 6502 is busy or waiting for a file. Parameter:0 is 0 to stop, 1 to play
+        the song at the address in Parameters:1,2,3 (low, high, bank), 2 to pause, 3 to go on, and anything else to
+        ask only. Returns in Parameter:0 0 for stopped, 1 for playing, 2 for paused, in Parameters:1,2 the ticks
+        played and in Parameter:3 the last marker the song passed. A voice the song uses can still be given a note
+        by a program: the song is silent on that voice until the note has ended.
+
+        A song is one block: +0,1 'N','S'; +2 1; +3 number of instruments; +4,5 tempo in ticks a minute; +6,7 offset
+        of a table with the offset of each instrument; +8..23 the offset of each voice's part, 0 for a voice left
+        alone. Offsets count from the start of the song. A part is a row of commands: $00-$7F a note (60 is middle
+        C) of the current length; $80-$BF set the length to 1..64 ticks; $C0 a rest; $C1 the note goes on for another
+        length; $C2 n length n; $C3 i instrument; $C4 v loudness; $C5 p pan; $C6 n repeat n times (0: for ever) up
+        to $C7; $C8 o go to offset o; $C9 o call the part at offset o, which ends with $CA; $CB t tempo; $CC s
+        transpose by s semitones; $CD q release each note after q/8 of its length (8: not at all); $CE m marker;
+        $CF d detune by d/256 semitone; $FF the end.
+
+    FUNCTION 16 Sound Settings
+        SNDSettings(DPARAMS);
+    DOCUMENTATION
+        Parameter:0 sets the volume of all sound, 0 to 254 (128 when the machine starts; a single voice at full
+        loudness then takes a third of the range, and what does not fit is clipped), 255 leaves it. Returns it in
+        Parameter:0, and in Parameter:1 a bit for each voice that is sounding. Parameters:2 and 3 return the time
+        the sound takes for one sample, as the mean and the longest since this was last asked, in units of 32 system
+        clocks (a sample has 246 of them); the emulator returns 0.

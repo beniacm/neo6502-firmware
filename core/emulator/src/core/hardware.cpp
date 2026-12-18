@@ -144,7 +144,7 @@ static void _HWRecordFrame(void) {
 	for (int i = 0;i < 320*240;i++) memcpy(rgb+i*3,palette+gMode.graphicsMemory[i]*3,3);
 	fwrite(rgb,1,sizeof(rgb),recordVideo);
 	int16_t sound[735];
-	for (int i = 0;i < 735;i++) sound[i] = (int16_t)(SNDGetNextSample() / 128.0 * INT16_MAX);
+	for (int i = 0;i < 735;i++) sound[i] = SNDGetNextSample16();
 	fwrite(sound,sizeof(int16_t),735,recordSound);
 }
 

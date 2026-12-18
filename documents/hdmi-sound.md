@@ -3,7 +3,8 @@
 *In this repository: the design note of the firmware's sound over HDMI (API group 8, function 10;
 code in `core/firmware/sources/hardware/hdmi`). It was written for the bench prototype: the files
 in its first table and the tests are a separate lab and are not in the repository. On the board the
-sound was since heard by an HDMI capture device, in all screen modes, with no late lines.*
+sound was since heard by an HDMI capture device, in all screen modes, with no late lines. The
+firmware now builds it with `HDA_STEREO=1`: the sound engine (`sndcreator.cpp`) gives left and right.*
 
 State: in the firmware (section 6), bench tested there, **not yet on the board**. Nothing here has
 met an HDMI sink or a capture dongle.

@@ -41,7 +41,7 @@ static void audioCallback(void* userdata,SDL_AudioStream *stream,int additional,
 	while (samples > 0) {
 		int count = (samples < 512) ? samples : 512;
 		for (int i = 0;i < count;i++) {  											// (A recording takes the
-			buffer[i] = HWRecording() ? 0 : (int16_t)(SNDGetNextSample() / 128.0 * INT16_MAX);  // samples)
+			buffer[i] = HWRecording() ? 0 : SNDGetNextSample16();  // samples)
 		}
 		SDL_PutAudioStreamData(stream,buffer,count * (int)sizeof(int16_t));
 		samples -= count;
@@ -109,4 +109,21 @@ void SOUNDStop() {
 
 int SNDGetSampleFrequency(void) {
     return SAMPLE_RATE;
+}
+
+// ***************************************************************************************
+//
+//      The samples are made on the sound card's thread: keep it out while the voices
+//      are changed.
+//
+// ***************************************************************************************
+
+uint32_t SNDLock(void) {
+	if (m_audioStream != NULL) SDL_LockAudioStream(m_audioStream);
+	return 0;
+}
+
+void SNDUnlock(uint32_t lock) {
+	(void)lock;
+	if (m_audioStream != NULL) SDL_UnlockAudioStream(m_audioStream);
 }

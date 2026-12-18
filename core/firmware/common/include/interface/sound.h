@@ -13,7 +13,8 @@
 #ifndef _XSOUND_H
 #define _XSOUND_H
 
-#define SOUND_CHANNELS_MAX (4)
+#define SOUND_CHANNELS_MAX (4) 												// Channels with a queue of notes
+#define SOUND_VOICES (8)  													// Voices (the channels are the first of them)
 #define SOUND_QUEUE_SIZE (32)
 
 #define SOUNDTYPE_SQUARE (0)
@@ -53,7 +54,18 @@ uint8_t SNDBuzzer(uint8_t request);                                         // T
                                                                             // as it is; returns it, 6 bytes of report
 
 int SNDGetChannelCount(void);
-int16_t SNDGetNextSample(void);
+int16_t SNDGetNextSample(void);  											// -127..127, as it used to be
+int16_t SNDGetNextSample16(void);  											// -32767..32767
+uint32_t SNDGetNextSampleStereo(void);  									// Left in the low word, right in the high
+uint32_t SNDLock(void);  													// Hardware: keep the sample routine out,
+void SNDUnlock(uint32_t lock);  											// and let it in again
+void SNDSampleTime(uint8_t *report);  										// Hardware: its mean and longest time
+void SNDVoiceOff(uint8_t voice);
+uint8_t SNDVoicePlay(uint8_t *p);
+uint8_t SNDVoiceRelease(uint8_t voice);
+uint8_t SNDVoiceSet(uint8_t voice,uint8_t what,uint16_t value);
+uint8_t SNDSong(uint8_t *p);
+void SNDSettings(uint8_t *p);
 void SNDUpdateSoundChannel(uint8_t channel,SOUND_CHANNEL *c);
 
 void SNDManager(void);

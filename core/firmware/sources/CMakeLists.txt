@@ -101,6 +101,7 @@ target_link_options(firmware PRIVATE
     "LINKER:--wrap=interp_restore"
 )
 
+target_compile_definitions(firmware PRIVATE HDA_STEREO=1)             # sound over HDMI: left and right
 target_compile_definitions(firmware PRIVATE PICO_CORE1_STACK_SIZE=0x3C0)   # (in scratch X, with the text kernel)
 if(HIRES_STATS)                         # cmake -DHIRES_STATS=1: line timing in the picture (mode 9: registers +24)
     target_compile_definitions(firmware PRIVATE HIRES_STATS=1)

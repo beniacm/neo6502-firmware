@@ -97,6 +97,7 @@ void DSPReset(void) {
 	KBDEvent(0,0xFF,0);                                                         // Reset the keyboard manager
 	SNDInitialise();                                                            // Initialise sound hardware
 	SNDManager();                                                               // Initialise sound manager
+	SNDResetAll();  													// A song or a note left from before the reset
 	CONWrite(0x80+6);
 	STOSynchronise();                                                           // Synchronise storage
 	CONWrite(0x80+2);

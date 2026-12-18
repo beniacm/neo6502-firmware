@@ -22,6 +22,7 @@ static SOUND_CHANNEL channel[SOUND_CHANNELS_MAX];
 // ***************************************************************************************
 
 void SNDResetAll(void) {
+	SNDMuteAllChannels();  														// Every voice, and the song
 	for (int i = 0;i < SNDGetChannelCount();i++) {
 		SNDResetChannel(i);
 	}
@@ -34,7 +35,11 @@ void SNDResetAll(void) {
 // ***************************************************************************************
 
 uint8_t SNDResetChannel(int channelID) {
-	if (channelID >= SNDGetChannelCount()) return 1;
+	if (channelID >= SNDGetChannelCount()) {  									// A voice without a queue
+		if (channelID >= SOUND_VOICES) return 1;
+		SNDVoiceOff(channelID);
+		return 0;
+	}
 	SOUND_CHANNEL *c = &channel[channelID];  									// Initialise channel
 	c->isPlayingNote = false;
 	c->tick50Remaining = 0;
@@ -172,6 +177,9 @@ uint8_t SNDHdmiSound(uint8_t request,uint8_t *report) {
 }
 uint8_t SNDBuzzer(uint8_t request) {
 	return 1;
+}
+void SNDSampleTime(uint8_t *report) {
+	report[0] = report[1] = 0;
 }
 #endif
 

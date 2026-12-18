@@ -13,6 +13,8 @@
 #include "common.h"
 #include "stdlib.h"
 #include "hardware/pwm.h"
+#include "hardware/sync.h"
+#include "hardware/structs/systick.h"
 #include "dvi.h"
 #include "system/dvi_video.h"
 #include "hdmi/hdmi_sound.h"
@@ -51,12 +53,44 @@ int SNDGetSampleFrequency(void) {
 // ***************************************************************************************
 
 static volatile int buzzerMask = -1;                                            // 0: the audio pin is silent
+static int pwmError = 0;                                                        // What the pin's 315 levels left out
+static uint32_t timeMean = 0,timeLongest = 0;                                   // System clocks, mean x 256
 
-void pwm_interrupt_handler() {
-    pwm_clear_irq(pwm_gpio_to_slice_num(AUDIO_PIN));    
-    int sample = SNDGetNextSample();                                            // -127 .. 127
-    pwm_set_gpio_level(AUDIO_PIN,(SAMPLE_WRAP+2)/2 + (((sample & buzzerMask) * (SAMPLE_WRAP+1)) >> 8));    // 1 .. 314 of 315
-    HDMISoundSample(sample * 256);                                              // The same over HDMI, if it is on
+void __time_critical_func(pwm_interrupt_handler)() {
+    uint32_t start = systick_hw->cvr;                                           // (counts down)
+    pwm_clear_irq(pwm_gpio_to_slice_num(AUDIO_PIN));
+    uint32_t sample = SNDGetNextSampleStereo();                                 // Left, right: -32767 .. 32767
+    HDMISoundSample(sample);                                                    // Over HDMI in stereo, if it is on
+    int mono = (((int16_t)(sample & 0xFFFF) + (int16_t)(sample >> 16)) >> 1) & buzzerMask;
+    mono = mono * (SAMPLE_WRAP+1) + pwmError;                                   // The pin has 315 levels: what is lost
+    int level = mono >> 16;                                                     // on one sample goes into the next
+    pwmError = mono - (level << 16);
+    pwm_set_gpio_level(AUDIO_PIN,(SAMPLE_WRAP+2)/2 + level);                    // 0 .. 314 of 315
+    uint32_t time = (start - systick_hw->cvr) & 0xFFFFFF;
+    if (time > timeLongest) timeLongest = time;
+    timeMean += time - (timeMean >> 8);
+}
+
+//
+//      The sample routine works on the voices: main code that changes them keeps it out.
+//
+uint32_t SNDLock(void) {
+    return save_and_disable_interrupts();
+}
+
+void SNDUnlock(uint32_t lock) {
+    restore_interrupts(lock);
+}
+
+//
+//      The time the interrupt takes for a sample, in units of 32 clocks (a sample has
+//      246 of them): the mean, and the longest since this was last asked.
+//
+void SNDSampleTime(uint8_t *report) {
+    uint32_t longest = timeLongest / 32;
+    report[0] = timeMean >> 13;
+    report[1] = (longest > 255) ? 255 : longest;
+    timeLongest = 0;
 }
 
 // ***************************************************************************************
@@ -95,6 +129,7 @@ uint8_t SNDBuzzer(uint8_t request) {
 // ***************************************************************************************
 
 void SNDInitialise(void) {
+    systick_hw->rvr = 0xFFFFFF;systick_hw->csr = 0x5;                           // This core's clock counter, to time the samples
     gpio_set_function(AUDIO_PIN, GPIO_FUNC_PWM);
     int audio_pin_slice = pwm_gpio_to_slice_num(AUDIO_PIN);
     // Setup PWM interrupt to fire when PWM cycle is complete

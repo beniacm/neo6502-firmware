@@ -37,9 +37,9 @@ void HDMISoundSwitch(void);                                                     
 bool HDMISoundRequest(bool on);                                                 // Any core: ask; false = cannot be on
 
 //
-//      The sound interrupt's sample, 16 bits signed (sent as left and right).
+//      The sound interrupt's sample: left in the low word, right in the high one, signed.
 //
-static inline void HDMISoundSample(int sample) {
+static inline void HDMISoundSample(uint32_t sample) {
 	if (hdmiSoundOn) hda_push(&hdaState,(hda_sample)sample);
 }
 
