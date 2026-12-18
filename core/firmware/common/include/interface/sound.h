@@ -48,6 +48,9 @@ typedef struct _sound_update {
 
 void SNDInitialise(void);
 int SNDGetSampleFrequency(void);
+uint8_t SNDHdmiSound(uint8_t request,uint8_t *report);                      // Sound over HDMI: 0 off, 1 on, else
+uint8_t SNDBuzzer(uint8_t request);                                         // The audio socket and buzzer: 0 off, 1 on, else leave; returns it
+                                                                            // as it is; returns it, 6 bytes of report
 
 int SNDGetChannelCount(void);
 int16_t SNDGetNextSample(void);

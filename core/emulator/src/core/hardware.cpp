@@ -152,12 +152,50 @@ void HWSync(void) {
 	TICKProcess();
 	frameCount++;
 	if (recordVideo != NULL) _HWRecordFrame();
-	IRQFrameTick();  																// Frame interrupt, if on
+	if (!CPUBeamMode()) IRQFrameTick();  									// Frame interrupt, if on (modes 7-9:
+																					// see CPUExecuteInstruction)
 	RSCSync();
 }
 
 int  RNDGetFrameCount(void) {
 	return frameCount;
+}
+
+int RNDLayerState(void) {  															// (the board's video core borrows
+	return 0;  																		// memory for mode 9: not here)
+}
+
+void RNDLayerRestored(void) {
+}
+
+// *******************************************************************************************************************************
+//
+//									The flash store, in neo-flash.bin once written to
+//
+// *******************************************************************************************************************************
+
+static uint8_t *flashStore = NULL;
+
+const uint8_t *FLSStore(void) {
+	if (flashStore == NULL) {
+		flashStore = (uint8_t *)malloc(FLASH_STORE_SIZE);
+		memset(flashStore,0xFF,FLASH_STORE_SIZE);
+		FILE *f = fopen("neo-flash.bin","rb");
+		if (f != NULL) {
+			if (fread(flashStore,1,FLASH_STORE_SIZE,f) != FLASH_STORE_SIZE) printf("neo-flash.bin is short\n");
+			fclose(f);
+		}
+	}
+	return flashStore;
+}
+
+bool FLSWriteBlock(uint32_t offset,const uint8_t *data) {
+	if (FLSStore() == NULL || offset % FLASH_STORE_BLOCK != 0 || offset >= FLASH_STORE_SIZE) return false;
+	memcpy(flashStore + offset,data,FLASH_STORE_BLOCK);
+	FILE *f = fopen("neo-flash.bin","wb");
+	if (f == NULL) return false;
+	bool ok = fwrite(flashStore,1,FLASH_STORE_SIZE,f) == FLASH_STORE_SIZE;
+	return (fclose(f) == 0) && ok;
 }
 
 // *******************************************************************************************************************************

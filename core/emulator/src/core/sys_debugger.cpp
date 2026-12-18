@@ -235,7 +235,23 @@ void DBGXRender(int *address,int showDisplay) {
 		//GFXRectangle(&r,0);
 		rc2.w = xs;rc2.h = ys;
 		BYTE8 *vPtr = videoRAM;
-		if (vPtr != NULL) {
+		if (vPtr != NULL && CPUBeamMode()) {										// Modes 7-9: the beam's picture
+			extern uint8_t hiresFrame[480][640][3];
+			for (int y = 0;y < 480;y++) {
+				const uint8_t (*line)[3] = hiresFrame[y];
+				rc2.y = r.y + (y * ys) / 2;rc2.h = ((y + 1) * ys) / 2 - (y * ys) / 2;
+				for (int x = 0;x < 640;) {												// Runs of one colour
+					int x2 = x;
+					while (x2 < 640 && memcmp(line[x2],line[x],3) == 0) x2++;
+					int col = ((line[x][0] >> 4) << 8) | (line[x][1] & 0xF0) | (line[x][2] >> 4);
+					if (col != 0) {
+						rc2.x = r.x + (x * xs) / 2;rc2.w = r.x + (x2 * xs) / 2 - rc2.x;
+						GFXRectangle(&rc2,col);
+					}
+					x = x2;
+				}
+			}
+		} else if (vPtr != NULL) {
 			for (int y = 0;y < 240;y++) {
 				rc2.y = r.y + y*ys;rc2.x = r.x;
 				for (int x = 0;x < 320;x++) {

@@ -71,10 +71,10 @@ void GFXDefaultPalette(void) {
 // ***************************************************************************************
 
 void GFXSetPalette(uint8_t colour,uint8_t r,uint8_t g,uint8_t b) {
-	RNDSetPalette(colour,r,g,b);
-	currentPalette[colour].r = r;
-	currentPalette[colour].g = g;
+	currentPalette[colour].r = r;  												// (first: the video core may read
+	currentPalette[colour].g = g;  												// them all at any time)
 	currentPalette[colour].b = b;
+	RNDSetPalette(colour,r,g,b);
 }
 
 // ***************************************************************************************

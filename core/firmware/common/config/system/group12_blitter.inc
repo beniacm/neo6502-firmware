@@ -29,6 +29,7 @@ GROUP 12 Blitter
     DOCUMENTATION
         Copy Parameters:6,7 bytes of internal memory from Parameter:0:Parameters:1,2 to Parameter:3:Parameters:4,5. Sets error flag if the transfer is not
         possible (e.g. illegal write addresses). The upper 8 bits of the address are : 6502 RAM (00) VideoRAM (80,81) Graphics RAM(90)
+        and the flash store (A0 up, read only, see function 5)
 
         
     FUNCTION 3 Complex Blit Copy
@@ -106,4 +107,20 @@ GROUP 12 Blitter
                         4: write to low nibble only.
 
         NOTE: clipping operates at byte resolution on the source data. So, for example, if you blit a 1-bit image (format 2) to an x-position of -2, then the whole first byte will be skipped leaving 6 empty pixels on the left. Same happens on the right - either the whole source byte is used, or it'll be skipped.
+
+    FUNCTION 5 Write Flash Store
+        *DERROR = BLTWriteFlash(DPARAMS[0],DSPGetInt16(DCOMMAND,5),DPARAMS[3],DSPGetInt16(DCOMMAND,8));
+
+    DOCUMENTATION
+        The flash store is the part of the flash chip that the firmware does not use. It keeps its contents without power and when the
+        firmware is updated. The blitter reads it as pages A0 up (functions 2,3). This function writes a block of 4096 bytes
+        from Parameter:0:Parameters:1,2 to Parameter:3:Parameters:4,5, which must be a multiple of 4096 in the flash store. Sets the error
+        flag if it could not. The display is black and everything stops for about a tenth of a second. Flash wears out after about
+        100,000 writes of a block, so it is for installing things; a block that already has these contents is not written.
+
+    FUNCTION 6 Flash Store Size
+        DPARAMS[0] = (FLSStore() != NULL) ? FLASH_STORE_SIZE / 65536 : 0;
+
+    DOCUMENTATION
+        Returns the size of the flash store in 64k pages (from page A0) in Parameter:0, 0 if there is none.
 

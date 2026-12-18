@@ -44,6 +44,18 @@ bool RSCConsoleActive(void);
 bool RSCConsoleWrite(int c);
 bool RSCConsoleSetCursor(uint8_t x,uint8_t y,uint8_t *error);
 bool RSCConsoleGetCursor(uint8_t *x,uint8_t *y);
+void RSCConsoleSize(uint8_t *width,uint8_t *height);
+uint16_t RSCHiresRegisters(void);  												// Mode 7: 80 x 60 text, 640 x 480
+uint16_t RSCLayerRegisters(void);  												// Modes 8 and 9: layers and objects
+bool RSCLayerMode(void);
+const uint8_t *RSCLayerFont(void);
+int RNDLayerState(void);
+void RNDLayerRestored(void);
+void CONRepaint(void);
+bool RSCHiresCursor(int *col,int *row);
+int RSCRasterLine(void);
+uint8_t RSCHiresFontByte(uint8_t code,int line);
+void RSCHiresLine(int y,uint8_t *pix);
 void RNDStartMode0(struct GraphicsMode *gMode);
 
 void GFXSetMode(int Mode);  													// General.g

@@ -9,6 +9,7 @@
 // *******************************************************************************************************************************
 // *******************************************************************************************************************************
 
+#include "layer_ref.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -220,6 +221,48 @@ int CPUExitOnReset(void) {
 //
 // *******************************************************************************************************************************
 
+uint8_t hiresFrame[480][640][3];  												// The picture of modes 7 to 9, RGB
+
+static H8State layerState;
+static uint16_t beamRegs = 0;  													// The block in use this frame
+static bool beamLayers = false;
+
+bool CPUBeamMode(void) {  														// A mode drawn line by line is on
+	return RSCHiresRegisters() != 0 || RSCLayerRegisters() != 0;
+}
+
+//
+//		As the blank starts: what the next frame shows (as core 1 does it).
+//
+static void _CPUBeamBlank(void) {
+	beamLayers = RSCLayerRegisters() != 0;
+	beamRegs = beamLayers ? RSCLayerRegisters() : RSCHiresRegisters();
+	if (!beamLayers) { layerState.latched = 0;return; }
+	if (layerState.font == NULL) h8Init(&layerState,RSCHiresFontByte);
+	uint8_t pal[256][3];
+	for (int i = 0;i < 256;i++) GFXGetPalette(i,&pal[i][0],&pal[i][1],&pal[i][2]);
+	H8Mem mem = { cpuMemory,gfxObjectMemory,graphicsMemory };
+	h8FrameStart(&layerState,&mem,beamRegs,pal);
+}
+
+static void _CPUBeamLine(int y) {
+	uint8_t (*out)[3] = hiresFrame[y];
+	if (beamRegs == 0) { memset(out,0,640*3);return; }
+	if (beamLayers) {
+		H8Mem mem = { cpuMemory,gfxObjectMemory,graphicsMemory };
+		if (layerState.mode == 8) { h8Line(&layerState,&mem,y,out[0],NULL);return; }
+		if (y & 1) { memcpy(out,hiresFrame[y-1],640*3);return; }  				// Mode 9: each line twice
+		static uint8_t rgb[320][3];
+		h8Line(&layerState,&mem,y/2,rgb[0],NULL);
+		for (int x = 0;x < 640;x++) memcpy(out[x],rgb[x/2],3);
+		return;
+	}
+	uint8_t pix[640],pal[16][3];
+	RSCHiresLine(y,pix);
+	for (int i = 0;i < 16;i++) GFXGetPalette(i,&pal[i][0],&pal[i][1],&pal[i][2]);
+	for (int x = 0;x < 640;x++) memcpy(out[x],pal[pix[x] & 15],3);
+}
+
 BYTE8 CPUExecuteInstruction(void) {
 	BYTE8 forceSync = 0;
 
@@ -240,6 +283,19 @@ BYTE8 CPUExecuteInstruction(void) {
 	forceSync = CPUExecute6502();
 
 	int cycleMax = CYCLES_PER_FRAME; 	
+	static int lastLine = -1;  														// Modes 7-9 follow the beam: 525 lines
+	if (CPUBeamMode()) {  												// a frame, the first 480 shown
+		int line = (int)((int64_t)cycles * 525 / cycleMax);
+		while (lastLine < line && lastLine < 524) {
+			lastLine++;
+			if (lastLine < 480) _CPUBeamLine(lastLine);
+			if (lastLine == 480) _CPUBeamBlank();
+			int raster = RSCRasterLine();
+			if (raster >= 0 && beamLayers && layerState.mode == 9) raster *= 2;  											// Its interrupt, at a line or
+			if (lastLine == (raster < 0 ? 480 : raster)) IRQFrameTick();  			// as the blank starts
+		}
+	}
+	if (cycles >= cycleMax || forceSync != 0) lastLine = -1;
 	if (cycles < cycleMax && forceSync == 0) return 0;								// Not completed a frame.
 	cyclesBefore += cycles;  														// Cycles of earlier frames
 	cycles = 0;																		// Reset cycle counter.

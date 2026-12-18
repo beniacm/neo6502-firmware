@@ -160,6 +160,23 @@ void SNDManager(void) {
 
 // ***************************************************************************************
 //
+//		Sound over HDMI is the board's (sources/hardware/sound.cpp). Anything else,
+//		the emulator too, has none: always off, nothing to report.
+//
+// ***************************************************************************************
+
+#ifndef PICO
+uint8_t SNDHdmiSound(uint8_t request,uint8_t *report) {
+	for (int i = 0;i < 6;i++) report[i] = 0;
+	return 0;
+}
+uint8_t SNDBuzzer(uint8_t request) {
+	return 1;
+}
+#endif
+
+// ***************************************************************************************
+//
 //		Date 		Revision
 //		==== 		========
 // 		13/01/24 	Beep only on Pico version.

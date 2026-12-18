@@ -14,6 +14,7 @@
 #define _DVI_VIDEO_h
 
 void DVIStart(void);
+void DVIHold(bool hold);
 
 #define DVI_TIMING dvi_timing_640x480p_60hz
 

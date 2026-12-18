@@ -116,6 +116,7 @@ add_executable(neo WIN32
 	src/core/sys_processor.cpp
 	src/core/sys_debugger.cpp
 	src/core/hardware.cpp
+	src/core/layer_ref.cpp
 	src/core/6502.cpp
 	src/core/serial_tcp.cpp
 	src/core/usbserial_emu.cpp

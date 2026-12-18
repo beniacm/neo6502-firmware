@@ -30,8 +30,12 @@ target_sources(firmware PRIVATE main.cpp
     #
     #       Hardware sources
     #
-    hardware/dvi_320x240x256.cpp  hardware/usbdriver.cpp  hardware/timer.cpp  hardware/sound.cpp
-    hardware/fileimplementation.cpp hardware/tick.cpp hardware/serial.cpp hardware/ports.cpp hardware/usbserial.cpp hardware/pclink.cpp
+    hardware/dvi_320x240x256.cpp hardware/text/text_kernel.S hardware/text/text_setup.c hardware/tmds_line_lut.S
+    hardware/layers/layers.c hardware/layers/lay_kernel.S hardware/layers/lay_copper.S hardware/layers/tmds_pairs.c
+    hardware/layers/lay8.c hardware/layers/lay8_kernel.S
+    hardware/hdmi/hdmi_sound.c hardware/hdmi/hda_lists.c hardware/hdmi/hda.c hardware/hdmi/hda_kernel.S
+    hardware/usbdriver.cpp  hardware/timer.cpp  hardware/sound.cpp
+    hardware/fileimplementation.cpp hardware/flashstore.cpp hardware/tick.cpp hardware/serial.cpp hardware/ports.cpp hardware/usbserial.cpp hardware/pclink.cpp
     hardware/GamepadController.cpp ${PADSOURCES}
 
     #
@@ -58,6 +62,7 @@ endif()
 target_compile_definitions(firmware
     PRIVATE PICO
     PRIVATE PICO_FLASH_SPI_CLKDIV=4
+    PRIVATE PICO_DIVIDER_IN_RAM=1           # the DVI interrupt divides, also while flash is written
 )
 
 # boot2_generic_03h.S moved from rp2_common to rp2040 in Pico SDK 2.x
@@ -77,6 +82,7 @@ pico_set_boot_stage2(firmware firmware_boot2)
 
 target_link_libraries(firmware
     hardware_pio
+    hardware_flash
     pico_stdlib
     pico_multicore
     pico_unique_id
@@ -95,7 +101,20 @@ target_link_options(firmware PRIVATE
     "LINKER:--wrap=interp_restore"
 )
 
-target_include_directories(firmware PUBLIC ${CMAKE_CURRENT_LIST_DIR})
+target_compile_definitions(firmware PRIVATE PICO_CORE1_STACK_SIZE=0x3C0)   # (in scratch X, with the text kernel)
+if(HIRES_STATS)                         # cmake -DHIRES_STATS=1: line timing in the picture (mode 9: registers +24)
+    target_compile_definitions(firmware PRIVATE HIRES_STATS=1)
+endif()
+
+# PicoDVI's vertical repeat as a variable (320x240 or 640x480 while running):
+# include/system/dvi_repeat.h is forced into its dvi.c, which stays unchanged.
+set_source_files_properties(${picodvi_SOURCE_DIR}/software/libdvi/dvi.c PROPERTIES
+    COMPILE_OPTIONS "-include;${CMAKE_CURRENT_LIST_DIR}/../include/system/dvi_repeat.h")
+
+# The C++ unwinder in flash, not in RAM (3 KB): our default_text_excludes.incl before the SDK's.
+set_property(TARGET firmware APPEND PROPERTY PICO_TARGET_LINKER_SCRIPT_OVERRIDE_PATHS ${CMAKE_CURRENT_LIST_DIR}/linker)
+
+target_include_directories(firmware PUBLIC ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_CURRENT_LIST_DIR}/hardware)
 pico_add_extra_outputs(firmware)
 
 add_custom_target(upload

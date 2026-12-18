@@ -16,8 +16,9 @@
 #include "data/basic_binary.h" 													// NeoBasic
 
 #ifdef PICO
-/* _Alignas(MEMORY_SIZE) */ uint8_t cpuMemory[MEMORY_SIZE] = {0};  				// Processor memory, aligned for Pico
-uint8_t gfxObjectMemory[GFX_MEMORY_SIZE] = {0}; 								// Graphics objects memory.
+/* _Alignas(MEMORY_SIZE) */ uint8_t cpuMemory[MEMORY_SIZE] __attribute__((aligned(4))) = {0};	// Processor memory, aligned for Pico
+uint8_t gfxObjectMemory[GFX_MEMORY_SIZE] __attribute__((aligned(4))) = {0};	// Graphics objects memory. (Modes 8 and 9 read
+																				// words from all three memories.)
 uint8_t graphicsMemory[MAXGRAPHICSMEMORY] __attribute__((aligned(4))) = {0};								// RAM used for graphics and console text.
 uint16_t consoleMemory[MAXCONSOLEMEMORY] = {0};  								// Console RAM
 

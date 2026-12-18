@@ -52,8 +52,8 @@ static void CONPaintCharacter(uint16_t x,uint16_t y) {
  		uint16_t cWidth = graphMode->fontWidth,cHeight = graphMode->fontHeight; 
  		ch = ch & 0xFF;  														// Character #
 
- 		if (graphMode->xGSize != 0) {  											// Only if graphics mode.
-			for (uint16_t y1 = 0;y1 < cHeight;y1++) {  							// Each line of font data
+ 		if (graphMode->xGSize != 0 && !RSCLayerMode()) {  						// Only if graphics mode, and the
+			for (uint16_t y1 = 0;y1 < cHeight;y1++) {  							// display memory is the console's  							// Each line of font data
 
 				uint16_t b = font_5x7[(ch-32)*cHeight + y1]; 					// Bit pattern for that line.
 				if (ch >= 192) b = userDefinedFont[(ch & 0x3F) * 8 + y1]; 		// $C0-$FF UDG Memory.												
@@ -68,6 +68,21 @@ static void CONPaintCharacter(uint16_t x,uint16_t y) {
 			}
  		}
  	}
+}
+
+// ***************************************************************************************
+//
+//		Draw the whole console again from its memory (after retro screen modes 8 and 9,
+//		which use the display memory for other things: what was written meanwhile shows now)
+//
+// ***************************************************************************************
+
+void CONRepaint(void) {
+	if (graphMode->xGSize == 0) return;
+	memset(graphMode->graphicsMemory,graphMode->backCol,MAXGRAPHICSMEMORY);
+	for (int y = 0;y < graphMode->yCSize;y++) {
+		for (int x = 0;x < graphMode->xCSize;x++) CONPaintCharacter(x,y);
+	}
 }
 
 // ***************************************************************************************
@@ -93,7 +108,7 @@ static void CONDrawCharacter(uint16_t x,uint16_t y,uint16_t ch,uint16_t fcol,uin
 void CONClearScreen(void) {
 	if (RSCConsoleWrite(CC_CLS)) return;  									// The console is on a retro screen
 	graphMode->xCursor = graphMode->yCursor = 0;  								// Home cursor
-	if (graphMode->xGSize != 0) {  												// Graphics present ?
+	if (graphMode->xGSize != 0 && !RSCLayerMode()) {  							// Graphics present ?
 		if (SPRSpritesInUse()) {  												// Sprites present, only delete that layer
 			for (int i = 0;i < gMode.xGSize*gMode.yGSize;i++) {
 				graphMode->graphicsMemory[i] = (graphMode->graphicsMemory[i] & 0xF0) | graphMode->backCol;
@@ -140,7 +155,7 @@ void CONGetCursorPosition(uint8_t* x, uint8_t* y) {
 // ***************************************************************************************
 
 void CONGetScreenSizeChars(uint8_t* width, uint8_t* height) {
-	if (RSCConsoleActive()) { *width = 40;*height = 25;return; }  				// The console is on a retro screen
+	if (RSCConsoleActive()) { RSCConsoleSize(width,height);return; }  			// The console is on a retro screen
 	*width = graphMode->xCSize;
 	*height = graphMode->yCSize;
 }
@@ -264,6 +279,7 @@ void CONSetCursorVisible(uint8_t vFlag) {
 
 void CONReverseCursorBlock(void) {
 	if (RSCConsoleWrite(CC_REVERSE)) return;  									// The console is on a retro screen
+	if (RSCLayerMode()) return;  												// The display memory is not ours
 	if (graphMode->isCursorVisible != 0) {
 		for (int y = 0;y < graphMode->fontHeight;y++) {
 			uint8_t *p = graphMode->graphicsMemory + 

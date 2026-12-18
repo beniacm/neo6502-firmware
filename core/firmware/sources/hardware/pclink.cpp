@@ -244,6 +244,8 @@ static uint8_t  inCommand = 0;                                                  
 static uint8_t  inArgs[8];
 static uint8_t  inArgCount = 0;
 static bool     inEscape = false;
+static uint8_t  heldKeys[256];                                                  // Keys the keyboard queue had
+static uint16_t heldIn = 0,heldOut = 0;                                         // no room for, in order
 static uint32_t inDataLeft = 0;                                                 // Bytes of 'd' data still to come
 
 static uint8_t _PCLArgsNeeded(uint8_t c) {
@@ -270,11 +272,21 @@ static void _PCLCommand(void) {
 }
 
 //
-//      Take what has arrived. Keys wait in the serial buffer while the keyboard
-//      queue is full, unless a disk transfer is waiting behind them.
+//      Take what has arrived. Keys the keyboard queue has no room for wait in
+//      heldKeys, so commands behind them (a reset, a screen dump, disk data) still
+//      come through. Only when that is full too do keys wait in the serial
+//      buffer, unless a disk transfer is waiting behind them: then they are lost.
 //
+static void _PCLKey(uint8_t b,bool keysMayDrop) {
+    if (heldIn == heldOut && KBDQueueHasRoom()) { KBDInsertQueue(b);return; }
+    if ((uint16_t)(heldIn - heldOut) < sizeof(heldKeys)) { heldKeys[heldIn++ % sizeof(heldKeys)] = b;return; }
+    (void)keysMayDrop;                                                          // Full: lost
+}
+
 static void _PCLProcessInput(bool keysMayDrop) {
     uint8_t b;
+    while (heldIn != heldOut && KBDQueueHasRoom())                              // Held keys first
+        KBDInsertQueue(heldKeys[heldOut++ % sizeof(heldKeys)]);
     while (tud_cdc_available()) {
         if (inDataLeft > 0) {                                                   // Sector data
             tud_cdc_read(&b,1);
@@ -284,7 +296,7 @@ static void _PCLProcessInput(bool keysMayDrop) {
         }
         if (!inEscape && inCommand == 0) {
             if (!tud_cdc_peek(&b)) break;
-            if (b != 0xFF && !KBDQueueHasRoom() && !keysMayDrop) break;        // Hold keys back
+            if (b != 0xFF && (uint16_t)(heldIn - heldOut) >= sizeof(heldKeys) && !keysMayDrop) break;	// Hold keys back
         }
         tud_cdc_read(&b,1);
         if (inCommand != 0) {                                                   // Arguments
@@ -296,7 +308,7 @@ static void _PCLProcessInput(bool keysMayDrop) {
         } else if (b == 0xFF) {
             inEscape = true;
         } else {
-            KBDInsertQueue(b);                                                  // A key
+            _PCLKey(b,keysMayDrop);                                             // A key
         }
     }
 }

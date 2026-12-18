@@ -87,3 +87,25 @@ GROUP 8 Sound
         clock runs in every mode, counting bits in +10,11, so a program can keep time with it; the stream is heard
         only in mode 2. +12 volume, 0 to 127.
 
+    FUNCTION 10 HDMI Sound
+        DPARAMS[0] = SNDHdmiSound(DPARAMS[0],DPARAMS+1);
+    DOCUMENTATION
+        Sends the sound over HDMI as well, to a monitor or television with speakers: Parameter:0 is 1 for on, 0 for off,
+        and any other value leaves it as it is. Returns in Parameter:0 what it is set to, 1 or 0. It is off when the
+        machine starts, and the setting is not kept: off, the picture is a plain DVI signal, which every monitor takes,
+        and a monitor that knows no HDMI (DVI only) may lose the picture while it is on. The change is made when the next
+        frame begins, and the sound from the audio socket stays as it is. While it is on the display has a little less
+        time for each line: in modes 8 and 9 fewer objects fit on a line before some are dropped (a line of mode 8 has
+        6080 clocks for 6700, a line of mode 9 8823 for 9900). Returns also, for testing: in Parameters:1,2 how often
+        the samples ran out, in Parameters:3,4 the samples that were dropped, in Parameters:5,6 the longest time of
+        the display's interrupt in clocks (only in firmware built to measure it, otherwise 0). The emulator has no
+        HDMI sound and returns 0.
+
+    FUNCTION 11 Buzzer
+        DPARAMS[0] = SNDBuzzer(DPARAMS[0]);
+    DOCUMENTATION
+        Switches the sound from the audio socket and the board's buzzer: Parameter:0 is 0 for off, 1 for on, and any
+        other value leaves it as it is. Returns in Parameter:0 what it is set to, 1 or 0. It is on when the machine
+        starts, and the setting is not kept. Off, the notes still play (their timing and the HDMI sound are as before),
+        only the output is silent: for sound over HDMI alone, or for quiet. The emulator returns 1 and changes nothing.
+

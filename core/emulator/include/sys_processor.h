@@ -46,6 +46,7 @@ void CPUReset(void);
 BYTE8 CPUExecuteInstruction(void);
 BYTE8 CPUWriteKeyboard(BYTE8 pattern);
 BYTE8 CPUReadMemory(WORD16 address);
+bool CPUBeamMode(void);
 BYTE8 *CPUAccessMemory(void);
 int CPUUseDebugKeys(void);
 

@@ -34,11 +34,15 @@ static bool _BLTGetRegion(uint8_t page,uint16_t address,uint8_t **base,int32_t *
 		case 0x90: 																	// Graphic storage RAM
 			*base = gfxObjectMemory;*offset = address;*size = GFX_MEMORY_SIZE;
 			break;
-		default:
-			return false;
+		default:  																	// The flash store
+			if (page < FLASH_STORE_PAGE || FLSStore() == NULL) return false;
+			*base = (uint8_t *)FLSStore();*offset = ((page - FLASH_STORE_PAGE) << 16) | address;*size = FLASH_STORE_SIZE;
+			break;
 	}
 	return *offset < *size;
 }
+
+static inline bool _BLTIsReadOnly(uint8_t page) { return page >= FLASH_STORE_PAGE; }
 
 static uint8_t *_BLTGetRealAddress(uint8_t page,uint16_t address) {
 	uint8_t *base;
@@ -72,12 +76,26 @@ uint8_t BLTSimpleCopy(uint8_t pageFrom,uint16_t addressFrom, uint8_t pageTo, uin
 	if (transferSize == 0) return 0;
 	uint8_t *src = _BLTGetRealAddress(pageFrom,addressFrom);  						// Copy from here
 	uint8_t *dst = _BLTGetRealAddress(pageTo,addressTo);  							// To here.
+	if (_BLTIsReadOnly(pageTo)) return 1;
 	if (src == NULL || dst == NULL) return 1;  										// Start both legitimate addresses
 	if (!_BLTCheckArea(pageFrom,addressFrom,0,1,transferSize)) return 1; 			// Check whole of both ranges are legitimate
 	if (!_BLTCheckArea(pageTo,addressTo,0,1,transferSize)) return 1;  				// (the end address can pass $FFFF)
 	memmove(dst,src,transferSize); 													// Copy it.
 
 	return 0;
+}
+
+// ***************************************************************************************
+//
+//						Write a block of the flash store
+//
+// ***************************************************************************************
+
+uint8_t BLTWriteFlash(uint8_t pageFrom,uint16_t addressFrom,uint8_t pageTo,uint16_t addressTo) {
+	const uint8_t *src = _BLTGetRealAddress(pageFrom,addressFrom);
+	if (src == NULL || _BLTIsReadOnly(pageFrom) || pageTo < FLASH_STORE_PAGE) return 1;  // Flash is unreadable meanwhile
+	if (!_BLTCheckArea(pageFrom,addressFrom,0,1,FLASH_STORE_BLOCK)) return 1;
+	return FLSWriteBlock(((pageTo - FLASH_STORE_PAGE) << 16) | addressTo,src) ? 0 : 1;
 }
 
 // ***************************************************************************************
@@ -627,6 +645,7 @@ static uint8_t internalBLTComplexCopy(uint8_t action, const struct BlitterArea *
 	if (source->format == BLTFMT_PAIR) { srcBytes = source->width / 2;tgtBytes = srcBytes * 2; }
 	if (source->format == BLTFMT_BITS) { srcBytes = source->width / 8;tgtBytes = srcBytes * 8; }
 	if (!_BLTCheckArea(source->page,source->address,source->stride,source->height,srcBytes)) return 1;
+	if (_BLTIsReadOnly(target->page)) return 1;
 	if (!_BLTCheckArea(target->page,target->address,target->stride,source->height,tgtBytes)) return 1;
 
 	switch (action) {

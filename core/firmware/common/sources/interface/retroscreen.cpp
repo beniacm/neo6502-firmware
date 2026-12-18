@@ -40,6 +40,30 @@
 //      sprite layer in the high 4 bits, so palette entries 0..15 are the
 //      colours. PET codes $80..$FF are drawn inverted, as the PET did.
 //
+//      Mode 7 is the Neo's own: 80 x 60 text at the full 640 x 480 resolution
+//      of the HDMI output. Nothing is drawn into the 320 x 240 display: the
+//      video core builds each line from 6502 memory as it is sent (see
+//      dvi_320x240x256.cpp), so sprites and graphics are not shown.
+//          +1,2    screen memory, 80 x 60 character codes (ASCII for the
+//                  console), a row every "stride" bytes
+//          +3,4    character set, 256 x 8 bytes, bit 7 the left pixel, or 0
+//                  for the firmware's (32..127, and 160..255 inverted)
+//          +5,6    colour memory, a byte per cell: ink in the low nibble,
+//                  paper in the high one, palette entries 0..15
+//          +12,13  console flags (bit 0) and the colour byte it writes. The
+//                  console keeps to the screen and colour memory that were in
+//                  +1,2 and +5,6 when function 68 was called, so a program can
+//                  switch those at a line (set them before calling it)
+//          +14     fine vertical scroll, 0..7 lines up (row 60 shows below)
+//          +15     stride, bytes from one row to the next (0 = 80)
+//          +16,17  interrupt line, 0..479: with the frame interrupt on, the
+//                  6502 is interrupted as the display reaches this line
+//                  instead of at the vertical blank. $FFFF: the blank.
+//      The screen, colour and stride registers are read for each row about
+//      one row (8 to 11 lines) before it is shown, so a program interrupted
+//      at a line can change them for the rows below it (split screens). The
+//      character set, fine scroll and colours 0..15 are read once a frame.
+//
 // ***************************************************************************************
 
 #include "common.h"
@@ -52,7 +76,11 @@ static uint32_t rscLastHash = 0;                                                
 static int      rscLastFrame = -1;                                              // Frame last checked.
 static bool     rscForce = true;                                                // Redraw even if unchanged.
 static uint32_t rscExpand[256][2];                                              // Bits -> $0F per set pixel, 4 a word.
+static bool     rscExpandReady = false;                                         // (mode 9 keeps a font there)
+static bool     rscLayerSeen = false;                                           // Modes 8, 9 were on
 static uint8_t  rscX = 0,rscY = 0;                                              // Console cursor.
+static uint8_t  rscCols = 40,rscRows = 25;                                      // Console size.
+static uint16_t rscConScreen = 0,rscConColour = 0;                              // Mode 7 console's memory.
 static bool     rscCursorShown = false;                                         // Cursor block on.
 
 // ***************************************************************************************
@@ -197,16 +225,23 @@ static uint32_t _RSCHash(uint8_t *r) {
 //
 // ***************************************************************************************
 
-bool RSCConsoleActive(void) {
-    if (rscRegisters == 0) return false;
-    uint8_t mode = _RSCByte(rscRegisters);
-    return mode >= 1 && mode <= 4 && (_RSCByte(rscRegisters + 12) & 1) != 0;
-}
-
 static bool _RSCConsoleOn(void) {
     if (rscRegisters == 0) return false;
     uint8_t mode = _RSCByte(rscRegisters);
-    return mode >= 1 && mode <= 4 && (_RSCByte(rscRegisters + 12) & 1) != 0;
+    if ((_RSCByte(rscRegisters + 12) & 1) == 0 || mode == 0 || (mode > 4 && mode != 7)) return false;
+    uint8_t cols = (mode == 7) ? 80 : 40,rows = (mode == 7) ? 60 : 25;
+    if (cols != rscCols || rows != rscRows) {                                   // Changed to or from mode 7
+        rscCols = cols;rscRows = rows;rscX = rscY = 0;
+    }
+    return true;
+}
+
+bool RSCConsoleActive(void) {
+    return _RSCConsoleOn();
+}
+
+void RSCConsoleSize(uint8_t *width,uint8_t *height) {
+    *width = rscCols;*height = rscRows;
 }
 
 static uint8_t _RSCScreenCode(int c,bool lowerCase) {
@@ -224,16 +259,23 @@ static uint8_t _RSCScreenCode(int c,bool lowerCase) {
     return (uint8_t)c;                                                          // 32..63 are the same
 }
 
+static void _RSCConsoleMemory(uint16_t *screen,uint16_t *colour) {
+    bool hires = (_RSCByte(rscRegisters) == 7);
+    *screen = hires ? rscConScreen : _RSCWord(rscRegisters + 1);
+    *colour = hires ? rscConColour : _RSCWord(rscRegisters + 5);
+}
+
 static void _RSCPut(uint16_t offset,uint8_t code) {
-    uint16_t screen = _RSCWord(rscRegisters + 1);
-    uint16_t colour = _RSCWord(rscRegisters + 5);
+    uint16_t screen,colour;
+    _RSCConsoleMemory(&screen,&colour);
+    uint8_t mode = _RSCByte(rscRegisters);
     cpuMemory[(uint16_t)(screen + offset)] = code;
-    if (_RSCByte(rscRegisters) >= 2) cpuMemory[(uint16_t)(colour + offset)] = _RSCByte(rscRegisters + 13) & 15;
+    if (mode >= 2) cpuMemory[(uint16_t)(colour + offset)] = _RSCByte(rscRegisters + 13) & ((mode == 7) ? 0xFF : 15);
 }
 
 static void _RSCMove(uint16_t to,uint16_t from,uint16_t count) {               // Screen (and colour) cells.
-    uint16_t screen = _RSCWord(rscRegisters + 1);
-    uint16_t colour = _RSCWord(rscRegisters + 5);
+    uint16_t screen,colour;
+    _RSCConsoleMemory(&screen,&colour);
     bool hasColour = _RSCByte(rscRegisters) >= 2;
     for (uint16_t i = 0;i < count;i++) {
         uint16_t t = (to < from) ? to + i : to + count - 1 - i;                 // Either direction
@@ -244,10 +286,11 @@ static void _RSCMove(uint16_t to,uint16_t from,uint16_t count) {               /
 }
 
 static void _RSCLineFeed(void) {
-    if (++rscY == 25) {                                                         // Scroll up a line
-        rscY = 24;
-        _RSCMove(0,40,960);
-        for (int i = 0;i < 40;i++) _RSCPut(960 + i,0x20);
+    if (++rscY == rscRows) {                                                    // Scroll up a line
+        rscY = rscRows - 1;
+        uint16_t last = rscY * rscCols;
+        _RSCMove(0,rscCols,last);
+        for (int i = 0;i < rscCols;i++) _RSCPut(last + i,0x20);
     }
 }
 
@@ -257,35 +300,40 @@ static void _RSCLineFeed(void) {
 bool RSCConsoleWrite(int c) {
     if (!_RSCConsoleOn()) return false;
     switch(c) {
-        case CC_LEFT:   if (rscX-- == 0) rscX = 39;break;
-        case CC_RIGHT:  if (++rscX == 40) rscX = 0;break;
-        case CC_UP:     rscY = (rscY + 24) % 25;break;
-        case CC_DOWN:   rscY = (rscY + 1) % 25;break;
+        case CC_LEFT:   if (rscX-- == 0) rscX = rscCols - 1;break;
+        case CC_RIGHT:  if (++rscX == rscCols) rscX = 0;break;
+        case CC_UP:     rscY = (rscY + rscRows - 1) % rscRows;break;
+        case CC_DOWN:   rscY = (rscY + 1) % rscRows;break;
         case CC_HOME:   rscX = rscY = 0;break;
         case CC_TAB:    do { RSCConsoleWrite(' '); } while (rscX % 8 != 0);break;
         case CC_LF:     _RSCLineFeed();break;
         case CC_ENTER:  rscX = 0;_RSCLineFeed();break;
         case CC_REVERSE:rscCursorShown = !rscCursorShown;break;
         case CC_CLS:
-            for (int i = 0;i < 1000;i++) _RSCPut(i,0x20);
+            for (int i = 0;i < rscCols * rscRows;i++) _RSCPut(i,0x20);
             rscX = rscY = 0;
             break;
         case CC_BACKSPACE:                                                      // Back, and close up the line
             if (rscX == 0) {
                 if (rscY == 0) break;
-                rscY--;rscX = 39;
+                rscY--;rscX = rscCols - 1;
             } else {
                 rscX--;
             }
-            _RSCMove(rscY * 40 + rscX,rscY * 40 + rscX + 1,39 - rscX);
-            _RSCPut(rscY * 40 + 39,0x20);
+            _RSCMove(rscY * rscCols + rscX,rscY * rscCols + rscX + 1,rscCols - 1 - rscX);
+            _RSCPut(rscY * rscCols + rscCols - 1,0x20);
             break;
         default:
             if (c >= ' ' && c < 127) {
-                _RSCPut(rscY * 40 + rscX,_RSCScreenCode(c,(_RSCByte(rscRegisters + 12) & 2) != 0));
-                if (++rscX == 40) { rscX = 0;_RSCLineFeed(); }
-            } else if (c >= 0x80 && c < 0x90) {                                 // Text colour
-                cpuMemory[(uint16_t)(rscRegisters + 13)] = c & 15;
+                uint8_t code = (_RSCByte(rscRegisters) == 7) ? c : _RSCScreenCode(c,(_RSCByte(rscRegisters + 12) & 2) != 0);
+                _RSCPut(rscY * rscCols + rscX,code);
+                if (++rscX == rscCols) { rscX = 0;_RSCLineFeed(); }
+            } else if (c >= 0x80 && c < 0x90) {                                 // Text colour (mode 7: the ink)
+                uint16_t a = rscRegisters + 13;
+                cpuMemory[a] = (_RSCByte(rscRegisters) == 7) ? ((cpuMemory[a] & 0xF0) | (c & 15)) : (c & 15);
+            } else if (c >= 0x90 && c < 0xA0 && _RSCByte(rscRegisters) == 7) {   // Mode 7: the paper
+                uint16_t a = rscRegisters + 13;
+                cpuMemory[a] = (cpuMemory[a] & 0x0F) | ((c & 15) << 4);
             }
             break;
     }
@@ -294,7 +342,7 @@ bool RSCConsoleWrite(int c) {
 
 bool RSCConsoleSetCursor(uint8_t x,uint8_t y,uint8_t *error) {
     if (!_RSCConsoleOn()) return false;
-    *error = (x >= 40 || y >= 25) ? 1 : 0;
+    *error = (x >= rscCols || y >= rscRows) ? 1 : 0;
     if (*error == 0) { rscX = x;rscY = y; }
     return true;
 }
@@ -319,11 +367,12 @@ void RSCReset(void) {
 //      Set the register block address (0 turns it off). Returns non-zero on error.
 //
 uint8_t RSCSetRegisters(uint16_t address) {
-    static bool expandReady = false;
-    if (!expandReady) { _RSCSetupExpand();expandReady = true; }
     if (address > 0x10000 - RSC_REGS) return 1;
     rscRegisters = address;
     rscForce = true;
+    if (address != 0) {
+        rscConScreen = _RSCWord(address + 1);rscConColour = _RSCWord(address + 5);
+    }
     rscX = rscY = 0;rscCursorShown = false;                                     // Console cursor home
     return 0;
 }
@@ -336,6 +385,8 @@ void RSCUpdate(bool force) {
     uint8_t r[RSC_REGS];
     for (int i = 0;i < RSC_REGS;i++) r[i] = _RSCByte(rscRegisters + i);
     if (r[0] == 0 || r[0] > 6) return;                                          // Off, or not a mode
+    if (RSCLayerMode()) return;
+    if (!rscExpandReady) { _RSCSetupExpand();rscExpandReady = true; }
     uint32_t h = _RSCHash(r);
     if (h == rscLastHash && !force && !rscForce) return;
     rscLastHash = h;rscForce = false;
@@ -349,10 +400,144 @@ void RSCTouch(void) {
     rscForce = true;
 }
 
+// ***************************************************************************************
+//
+//                  Mode 7, 80 x 60 text, for the video core and the emulator
+//
+// ***************************************************************************************
+
+//
+//      The register block's address if mode 7 is on, else 0.
+//
+uint16_t RSCHiresRegisters(void) {
+    uint16_t r = rscRegisters;
+    return (r != 0 && cpuMemory[r] == 7) ? r : 0;
+}
+
+//
+//      The same for modes 8 and 9 (layers and objects).
+//
+uint16_t RSCLayerRegisters(void) {
+    uint16_t r = rscRegisters;
+    return (r != 0 && (cpuMemory[r] == 8 || cpuMemory[r] == 9)) ? r : 0;
+}
+
+//
+//      Modes 8 and 9 use memory that belongs to others: the display memory holds
+//      tiles and maps, and on the board the video core keeps mode 9's objects where
+//      the sprites are and its copy of the firmware's characters in rscExpand. True
+//      while one of them is on: the console then only writes to its own memory, the
+//      sprite functions do nothing. When the mode has ended this waits until the
+//      video core has let go (the next vertical blank), resets the sprites and
+//      draws the console again.
+//
+bool RSCLayerMode(void) {
+    if (RSCLayerRegisters() != 0 || RSCHiresRegisters() != 0) { rscLayerSeen = true;return true; }
+    if (!rscLayerSeen && RNDLayerState() == 0) return false;
+    while (RNDLayerState() == 1) {}
+    rscLayerSeen = false;
+    RNDLayerRestored();
+    rscExpandReady = false;
+    SPRResetAll();
+    CONRepaint();
+    return false;
+}
+
+//
+//      The firmware's characters, 8 bytes each, for mode 9's objects (video core).
+//
+const uint8_t *RSCLayerFont(void) {
+    uint8_t *font = (uint8_t *)rscExpand;
+    for (int c = 0;c < 256;c++) {
+        for (int l = 0;l < 8;l++) font[c * 8 + l] = RSCHiresFontByte(c,l);
+    }
+    return font;
+}
+
+//
+//      The console's cursor cell, if it is shown on the mode 7 screen.
+//
+bool RSCHiresCursor(int *col,int *row) {
+    uint16_t r = RSCHiresRegisters();
+    if (r == 0 || !rscCursorShown || (cpuMemory[(uint16_t)(r + 12)] & 1) == 0 || rscCols != 80) return false;
+    *col = rscX;*row = rscY;
+    return true;
+}
+
+//
+//      The line at which the frame interrupt comes, or -1 for the vertical blank.
+//      The video core asks on every line, and has no time on a line of mode 7 to wait
+//      for the flash: this is in RAM, and calls nothing.
+//
+#ifdef PICO
+int __not_in_flash_func(RSCRasterLine)(void) {
+#else
+int RSCRasterLine(void) {
+#endif
+    uint16_t r = rscRegisters;
+    if (r == 0) return -1;
+    uint8_t mode = cpuMemory[r];
+    if (mode == 8 || mode == 9) {                                               // (mode 9 has 240 lines)
+        uint16_t line = _RSCWord(r + 6);
+        return (line < (mode == 9 ? 240 : 480)) ? line : -1;
+    }
+    if (mode != 7) return -1;
+    uint16_t line = _RSCWord(r + 16);
+    return (line < 480) ? line : -1;
+}
+
+//
+//      The firmware's character set as mode 7 uses it: 32..127 from the console
+//      font, 160..255 the same inverted, the rest blank. Bit 7 the left pixel.
+//
+uint8_t RSCHiresFontByte(uint8_t code,int line) {
+    int c = code & 0x7F;
+    uint8_t b = (c >= 32) ? font_5x7[(c - 32) * 8 + line] : 0;
+    return (code >= 0xA0) ? b ^ 0xFF : b;
+}
+
+//
+//      One line, 0..479, as 640 colours 0..15, called in order. The emulator's
+//      (the video core has a faster one). As there, a row's registers are read
+//      at the first line of the row before it, rows 0 and 1 at line 0.
+//
+static void _RSCHiresRow(uint16_t r,int row,uint16_t *address) {
+    uint8_t stride = cpuMemory[(uint16_t)(r + 15)];
+    uint16_t offset = row * (stride ? stride : 80);
+    address[0] = _RSCWord(r + 1) + offset;
+    address[1] = _RSCWord(r + 5) + offset;
+}
+
+void RSCHiresLine(int y,uint8_t *pix) {
+    static uint8_t fine = 0;
+    static uint16_t now[2],next[2];                                             // Screen and colour address
+    uint16_t r = RSCHiresRegisters();
+    if (r == 0) { memset(pix,0,640);return; }
+    if (y == 0) fine = cpuMemory[(uint16_t)(r + 14)] & 7;
+    int v = y + fine,row = v >> 3,line = v & 7;
+    uint16_t chars = _RSCWord(r + 3);
+    if (y == 0) {
+        _RSCHiresRow(r,0,now);_RSCHiresRow(r,1,next);
+    } else if (line == 0) {
+        now[0] = next[0];now[1] = next[1];
+        _RSCHiresRow(r,row+1,next);
+    }
+    int ccol = -1,crow = -1;
+    RSCHiresCursor(&ccol,&crow);
+    for (int c = 0;c < 80;c++) {
+        uint8_t code = cpuMemory[(uint16_t)(now[0] + c)];
+        uint8_t attr = cpuMemory[(uint16_t)(now[1] + c)];
+        if (row == crow && c == ccol) attr = (attr >> 4) | (attr << 4);         // The cursor: ink and paper swapped
+        uint8_t bits = chars ? cpuMemory[(uint16_t)(chars + code * 8 + line)] : RSCHiresFontByte(code,line);
+        for (int i = 0;i < 8;i++) *pix++ = (bits & (0x80 >> i)) ? (attr & 15) : (attr >> 4);
+    }
+}
+
 //
 //      Called from the polling loop: at most once a frame.
 //
 void RSCSync(void) {
+    RSCLayerMode();                                                             // (puts things back after it)
     if (rscRegisters == 0) return;
     int frame = RNDGetFrameCount();
     if (frame == rscLastFrame) return;

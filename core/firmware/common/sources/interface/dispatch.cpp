@@ -37,7 +37,7 @@
 //
 // ***************************************************************************************
 
-void TIMECRITICAL(DSPHandler)(uint8_t *cBlock, uint8_t *memory) 
+void DSPHandler(uint8_t *cBlock, uint8_t *memory)  								// (in flash: 4.5 KB of RAM for the display)
 {
 	float f1,f2;
 	int i1,i2,r;

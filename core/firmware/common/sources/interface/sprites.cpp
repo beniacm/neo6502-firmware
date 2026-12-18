@@ -24,6 +24,16 @@ static int16_t turtleColour = 7; 												// Turtle drawing colour.
 // ***************************************************************************************
 
 static SPRITE_INTERNAL sprites[MAX_SPRITES];
+
+//
+//		Retro screen mode 9 keeps its objects here while it is on (24 bytes each, 128): the
+//		sprite functions do nothing then, and the sprites are reset when it ends (RSCLayerMode).
+//
+static_assert(sizeof(sprites) >= 128 * 24,"sprites: too small for mode 9's objects");
+
+void *SPRWorkArea(void) {
+	return sprites;
+}
 static uint8_t turtleImage[16*16/2];
 
 // ***************************************************************************************
@@ -84,6 +94,7 @@ bool SPRSpritesInUse(void) {
 // ***************************************************************************************
 
 void SPRResetAll(void) {
+	spriteVisibleCount = 0;
 	for (int i = 0;i < MAX_SPRITES;i++) {  										// Reset all sprites.
 		_SPRResetSprite(i);
 	}
@@ -97,6 +108,7 @@ void SPRResetAll(void) {
 // ***************************************************************************************
 
 void SPRReset(void) {
+	if (RSCLayerMode()) return;
 	spriteVisibleCount = 0;
 	SPRResetAll();  	
 	for (int i = 0;i < gMode.xGSize * gMode.yGSize;i++) {  						// Clear the sprite layer
@@ -141,6 +153,7 @@ static SPRITE_ACTION saHide;
 
 void SPRHide(uint8_t *paramData) {
 	int spriteID = *paramData;  												// Sprite ID
+	if (RSCLayerMode()) return;
 	if (spriteID < MAX_SPRITES) {  												// Legit ?
 		SPRITE_INTERNAL *s = &sprites[spriteID];
 		if (s->isDrawn) {  														// If drawn, erase it and mark not drawn.
@@ -160,7 +173,7 @@ void SPRHide(uint8_t *paramData) {
 // ***************************************************************************************
 
 uint8_t SPRGetSpriteData(uint8_t *param) {
-	if (*param >= MAX_SPRITES) return 1; 										// Bad sprite #
+	if (*param >= MAX_SPRITES || RSCLayerMode()) return 1; 						// Bad sprite #
 	SPRITE_INTERNAL *p = &sprites[*param];										// Sprite structure
 	param[1] = p->xc & 0xFF;param[2] = p->xc >> 8;
 	param[3] = p->yc & 0xFF;param[4] = p->yc >> 8;
@@ -198,7 +211,7 @@ static SPRITE_ACTION saRemove,saDraw;
 int SPRUpdate(uint8_t *paramData) {
 
 	uint8_t spriteID = paramData[0];  											// Sprite ID
-	if (spriteID >= MAX_SPRITES) return 1;  									// Invalid
+	if (spriteID >= MAX_SPRITES || RSCLayerMode()) return 1;  					// Invalid
 
 	uint16_t x = paramData[1] + (paramData[2] << 8);  							// Extract new data.
 	uint16_t y = paramData[3] + (paramData[4] << 8);
@@ -273,7 +286,7 @@ int SPRUpdate(uint8_t *paramData) {
 // ***************************************************************************************
 
 uint8_t SPRCollisionCheck(uint8_t *error,uint8_t s1,uint8_t s2,uint8_t distance) {
-	if (s1 >= MAX_SPRITES || s2 >= MAX_SPRITES) { 								// Validate parameters
+	if (s1 >= MAX_SPRITES || s2 >= MAX_SPRITES || RSCLayerMode()) { 				// Validate parameters
 		*error = 1;
 		return 0;
 	}

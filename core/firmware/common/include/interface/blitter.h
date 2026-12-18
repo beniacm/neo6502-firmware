@@ -42,6 +42,18 @@ uint8_t BLTSimpleCopy(uint8_t pageFrom,uint16_t addressFrom, uint8_t pageTo, uin
 
 uint8_t BLTComplexCopy(uint8_t action,uint16_t aSource,uint16_t aTarget);
 
+//
+//		The flash store: flash the firmware does not use, pages $A0 up of the blitter, read
+//		only there and written a block at a time.
+//
+#define FLASH_STORE_PAGE 	0xA0
+#define FLASH_STORE_SIZE 	(24 * 65536) 											// 1.5 MB, the top of the 2 MB chip
+#define FLASH_STORE_BLOCK 	4096
+
+const uint8_t *FLSStore(void);  													// Hardware: NULL if there is none
+bool FLSWriteBlock(uint32_t offset,const uint8_t *data);
+uint8_t BLTWriteFlash(uint8_t pageFrom,uint16_t addressFrom,uint8_t pageTo,uint16_t addressTo);
+
 uint8_t BLTImage(uint8_t action, uint16_t sourceArea, int16_t x, int16_t y, uint8_t destFmt);
 
 #endif

@@ -149,6 +149,29 @@ GROUP 5 Graphics
         +13 console text colour (C64 modes). The registers are read every frame. Colours 0..15 are palette entries,
         written to the low 4 bits of each pixel so sprites stay visible.
 
+        Three more modes are built by the video core line by line as the picture is sent, so nothing is drawn
+        into the 320 x 240 display while one of them is on; the console's screen comes back when the mode ends.
+
+        Mode 7, 80 x 60 text at 640 x 480, from 6502 memory. Register block of 18 bytes: +0 mode 7; +1,2 screen
+        memory (character codes, a row every "stride" bytes); +3,4 character set, 256 x 8 bytes, bit 7 the left
+        pixel, or 0 for the firmware's; +5,6 colour memory, a byte per cell, ink in the low and paper in the high
+        nibble, palette entries 0..15; +12 console flags (bit 0: the console writes to this screen), +13 the
+        colour byte it writes; +14 fine vertical scroll, 0..7; +15 stride (0 = 80); +16,17 interrupt line,
+        0..479, or $FFFF for the vertical blank. Screen, colour and stride are read for each row shortly before
+        it is shown, so a program interrupted at a line can change them for the rows below.
+
+        Mode 8 (640 x 480: two windows of 80-column text from any memory, with objects over them) and mode 9
+        (320 x 240, 256 colours: up to four scrolling tile layers, up to 128 objects, a copper list, a raster
+        interrupt) share one register block of 96 bytes: +0 mode, +1 FLIP (write 1 when a frame's changes are
+        complete; it is cleared when they are shown), +2 status, +3 lines that left objects out, +5 frame
+        counter, +6,7 interrupt line, +8,9 object table (16 bytes an object), +10 objects used, +11 background
+        colour, +12,13 copper list, +14..16 palette (far address, bank $FF the firmware's), +19,20 line where
+        mode 8's second window starts, +32 on four layers of 16 bytes. Maps, tiles and glyphs are named by far
+        addresses (low, high, bank: 0 6502 memory, 1 graphics RAM, 2 and 3 the display memory). Every line has
+        a fixed time: what does not fit is left out on that line and reported in the status. The full
+        description, with the cost of each thing and a reference renderer in C, is documents/layer-modes in
+        the firmware's source.
+
     FUNCTION 69 Update Retro Screen
         RSCUpdate(DPARAMS[0] != 0);
     DOCUMENTATION
