@@ -16,6 +16,7 @@
 #include "gamepads/Gamepad054C09CC.h"
 #include "gamepads/Gamepad081FE401.h"
 #include "gamepads/Gamepad0079181C.h"
+#include "gamepads/Gamepad00790006.h"
 #include "gamepads/Gamepad07382217.h"
 #include "gamepads/Gamepad007918D2.h"
 #include "gamepads/Gamepad04284001.h"
@@ -47,6 +48,8 @@ bool GamepadController::add(uint16_t vid, uint16_t pid, uint8_t dev_addr, uint8_
 	{
 	case 0x0079:
 		switch (pid) {
+		case 0x0006:
+				m_gamepads.insert({key(dev_addr, instance), std::make_unique<Gamepad00790006>()}); break;
 		case 0x181C:
 				m_gamepads.insert({key(dev_addr, instance), std::make_unique<Gamepad0079181C>()}); break;
 		case 0x18D2:

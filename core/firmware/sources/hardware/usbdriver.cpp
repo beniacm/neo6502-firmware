@@ -77,6 +77,33 @@ static void usbProcessMouseReport(uint8_t const *report, uint16_t len) {
 
 static GamepadController gamepad_controller;
 
+// ***************************************************************************************
+//
+//      The last report of a HID device that is neither keyboard nor mouse, as it came,
+//      with or without a driver: to see what an unknown pad sends.
+//      +0 its length (up to 16), +1,2 maker (VID), +3,4 model (PID), +5 a count of
+//      reports, +6.. the report.
+//
+// ***************************************************************************************
+
+static uint8_t rawReport[GMP_RAW_SIZE] = { 0 };
+
+void GMPReadRawReport(uint8_t *target) {
+    memcpy(target,rawReport,GMP_RAW_SIZE);
+}
+
+static void usbKeepRawReport(uint8_t dev_addr,uint8_t const *report,uint16_t len) {
+    uint16_t vid = 0, pid = 0;
+    tuh_vid_pid_get(dev_addr, &vid, &pid);
+    if (len > GMP_RAW_SIZE-6) len = GMP_RAW_SIZE-6;
+    rawReport[0] = len;
+    rawReport[1] = vid & 0xFF;rawReport[2] = vid >> 8;
+    rawReport[3] = pid & 0xFF;rawReport[4] = pid >> 8;
+    rawReport[5]++;
+    memset(rawReport+6,0,GMP_RAW_SIZE-6);
+    memcpy(rawReport+6,report,len);
+}
+
 void tuh_hid_mount_cb(uint8_t dev_addr, uint8_t instance, uint8_t const* desc_report, uint16_t desc_len) {
     uint16_t vid, pid;
     tuh_vid_pid_get(dev_addr, &vid, &pid);
@@ -121,6 +148,7 @@ void tuh_hid_report_received_cb(uint8_t dev_addr, uint8_t instance, uint8_t cons
         break;
 
     case HID_ITF_PROTOCOL_NONE:
+        usbKeepRawReport(dev_addr, report, len);
         gamepad_controller.update(dev_addr, instance, report, len);
         break;
     }

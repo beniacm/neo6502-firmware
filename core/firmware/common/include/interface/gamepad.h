@@ -16,6 +16,9 @@
 uint8_t GMPGetControllerCount(void);
 uint32_t GMPReadDigitalController(uint8_t index);
 
+#define GMP_RAW_SIZE    (22)                                                        // bytes GMPReadRawReport gives
+void GMPReadRawReport(uint8_t *target);
+
 #endif
 
 // ***************************************************************************************

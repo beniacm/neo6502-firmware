@@ -58,3 +58,17 @@ GROUP 7 Controller
         The 8 bits of the returned byte are the following buttons, most significant first :
 
         Y X B A Down Up Right Left
+
+    FUNCTION 4 Read Raw Report
+        {
+            uint16_t address = DSPGetInt16(DCOMMAND,4);
+            *DERROR = (address > 0x10000-GMP_RAW_SIZE) ? 1 : 0;
+            if (*DERROR == 0) GMPReadRawReport(cpuMemory+address);
+        }
+
+    DOCUMENTATION
+        This copies the last report of a USB HID device that is neither keyboard nor mouse (a game controller, with or without a driver) to the 22 bytes at the address in Parameters:0,1, as it came, to see what an unknown controller sends.
+
+        Byte 0 is the length of the report (0: none yet; at most 16 are kept), bytes 1,2 the maker's number (VID), bytes 3,4 the model's (PID), byte 5 counts the reports, and the report is from byte 6.
+
+        A controller with a driver gives in function 3, above the 8 bits, what else its driver reads (for the pad 0079:0006 its buttons 5 to 12 in bits 8 to 15).
