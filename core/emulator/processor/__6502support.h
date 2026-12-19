@@ -120,13 +120,13 @@ static void executeInterrupt(WORD16 vector,BYTE8 setBreakFlag) {
 }
 static void brkCode(void) {
  pc++;
- executeInterrupt(0xFFFE,0);
+ executeInterrupt(0xFFFE,1);
 }
 static void nmiCode(void) {
  executeInterrupt(0xFFFA,1);
 }
 static void irqCode(void) {
- if (interruptDisableFlag == 0) executeInterrupt(0xFFFE,1);
+ if (interruptDisableFlag == 0) executeInterrupt(0xFFFE,0);
 }
 static void resetProcessor(void) {
  interruptDisableFlag = 1;

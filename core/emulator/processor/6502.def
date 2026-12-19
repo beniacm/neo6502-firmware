@@ -425,7 +425,7 @@
 
 :static void brkCode(void) {
 :	pc++;											// Skip byte after break.
-:	executeInterrupt(0xFFFE,0);						// And interrupt, not setting break Flag.
+:	executeInterrupt(0xFFFE,1);						// And interrupt, with the break flag, as the 65C02 has it.
 :}
 
 :static void nmiCode(void) {
@@ -433,7 +433,7 @@
 :}
 
 :static void irqCode(void) {
-:	if (interruptDisableFlag == 0) executeInterrupt(0xFFFE,1);
+:	if (interruptDisableFlag == 0) executeInterrupt(0xFFFE,0);
 :}
 
 :static void resetProcessor(void) {
