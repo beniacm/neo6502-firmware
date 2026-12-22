@@ -1,0 +1,21 @@
+'
+'	Regression picture: drawing, a .gfx file, tiles and sprites, no random numbers.
+'
+cls:sprite clear:gload "graphics.gfx"
+for i = 0 to 15:line i*20,0 ink i to 319-i*20,239:next
+for i = 1 to 6:rect ink i solid i*40,10 to i*40+30,40:next
+for i = 1 to 6:ellipse ink i+6 frame i*40,50 to i*40+30,80:next
+for i = 0 to 7:text "Store" ink i+8 dim 1 to i*38,90:next
+width = 12:height = 6
+map = alloc(width*height+3)
+poke map,1:poke map+1,width:poke map+2,height
+for i = 0 to width*height-1:poke map+3+i,(i % 5)+$F0:next
+for i = 0 to 9:poke map+3+i*7,i:next
+tilemap map,0,0
+tiledraw 8,110 to 200,200
+for i = 1 to 8:sprite i image $C0+(i%4) to 20+i*30,215:next
+n = 0
+repeat
+	n = n + 1
+	for i = 1 to 8:sprite i to 20+i*30,215-(n*i)%90:next
+until false
