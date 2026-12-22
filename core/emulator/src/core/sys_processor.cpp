@@ -234,6 +234,28 @@ bool CPUBeamMode(void) {  														// A mode drawn line by line is on
 //
 //		As the blank starts: what the next frame shows (as core 1 does it).
 //
+//
+//		Mode 8: in each vertical blank the firmware writes the fonts and colour tables of
+//		the text windows into the top 36k of the video RAM (lay8.c, _windows): window 0's
+//		font at 41984 (2k) and colours at 60416 (16k), window 1's at 39936 and 44032, each
+//		only while its window is on, and window 1's not when it shares window 0's font slot
+//		or colour base. A program sees that memory overwritten. The emulator draws from its
+//		own tables, but writes there in the same way, so a program finds the same memory
+//		taken: font slots $A5, colour tables $5A (the firmware's bytes are TMDS symbols).
+//
+static void _CPUMode8Tables(void) {
+	if (layerState.mode != 8) return;
+	uint8_t *top = graphicsMemory + 320 * 240;
+	const uint8_t *r0 = layerState.r + H8R_LAYER;
+	bool on0 = (r0[H8L_TYPE] == H8T_TEXT);
+	for (int k = 0;k < 2;k++) {
+		const uint8_t *r = layerState.r + H8R_LAYER + H8_LAYERSIZE * k;
+		if (r[H8L_TYPE] != H8T_TEXT) continue;
+		if (!(k == 1 && on0 && r[H8L_SET] == r0[H8L_SET])) memset(top - 34816 - 2048 * k,0xA5,2048);
+		if (!(k == 1 && on0 && r[H8L_BASE] == r0[H8L_BASE])) memset(top - 16384 - 16384 * k,0x5A,16384);
+	}
+}
+
 static void _CPUBeamBlank(void) {
 	beamLayers = RSCLayerRegisters() != 0;
 	beamRegs = beamLayers ? RSCLayerRegisters() : RSCHiresRegisters();
@@ -243,6 +265,7 @@ static void _CPUBeamBlank(void) {
 	for (int i = 0;i < 256;i++) GFXGetPalette(i,&pal[i][0],&pal[i][1],&pal[i][2]);
 	H8Mem mem = { cpuMemory,gfxObjectMemory,graphicsMemory };
 	h8FrameStart(&layerState,&mem,beamRegs,pal);
+	_CPUMode8Tables();
 }
 
 static void _CPUBeamLine(int y) {

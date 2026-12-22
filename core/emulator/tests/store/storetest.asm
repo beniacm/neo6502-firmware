@@ -19,6 +19,9 @@ step    = $17
 logp    = $18       ; log index
 chk     = $19       ; check number
 tmp     = $1a
+sa      = $1b       ; store address (3 bytes)
+np      = $1e       ; pages to scan
+cnt     = $1f       ; bytes found / waits
 
 LOGB     = $2000     ; the log, 256 bytes
 RAW     = $2100     ; getrange results, 8 bytes each, 16 of them
@@ -361,6 +364,99 @@ start   sei
         #ispat $7000,32,$77,7
         jsr okz             ; check 43
 
+; ---- 9. mode 8: each frame the firmware writes the text windows' fonts and colour tables
+;      into the top of the video RAM (window 0: 41984.. and 60416..; window 1: 39936.. and
+;      44032..). Fill 39936..76799 with $11 and see what is written.
+        jsr fill11
+        ldx #9
+        jsr mode
+        jsr frames
+        lda #<39936
+        ldx #>39936
+        ldy #36864/256
+        jsr scan
+        lda same
+        jsr okz             ; check 44: mode 9 leaves it
+        jsr fill11
+        ldx #8
+        jsr mode            ; mode 8, window 0 text, window 1 off
+        lda #2
+        sta $2420
+        lda #$26            ; characters at $2600
+        sta $2423
+        lda #1
+        sta $2401           ; FLIP
+        jsr frames
+        lda #<41984
+        ldx #>41984
+        ldy #2048/256
+        jsr scan
+        lda diff
+        jsr okz             ; check 45: window 0's font written over
+        lda #<60416
+        ldx #>60416
+        ldy #16384/256
+        jsr scan
+        lda diff
+        jsr okz             ; check 46: window 0's colour table written over
+        lda #<39936
+        ldx #>39936
+        ldy #2048/256
+        jsr scan
+        lda same
+        bne +
+        lda #<44032
+        ldx #>44032
+        ldy #16384/256
+        jsr scan
+        lda same
++       jsr okz             ; check 47: window 1's (off) left
+        lda #2              ; window 1 on, its own font slot and colours
+        sta $2430
+        lda #$26
+        sta $2433
+        lda #1
+        sta $2435
+        lda #16
+        sta $2436
+        lda #1
+        sta $2401           ; FLIP: take the registers at the next frame
+        jsr frames
+        lda #<39936
+        ldx #>39936
+        ldy #2048/256
+        jsr scan
+        lda diff
+        bne +
+        lda #<44032
+        ldx #>44032
+        ldy #16384/256
+        jsr scan
+        lda diff
++       jsr okz             ; check 48: window 1's written over
+        lda #0              ; off: the 320x240 screen
+        sta PAR+0
+        sta PAR+1
+        #api 5,68
+        jsr fill11
+        jsr frames          ; (the 320x240 screen is this memory: the console may draw
+        lda #$a5            ; in it, so look for the tables' bytes only)
+        sta val
+        lda #<39936
+        ldx #>39936
+        ldy #4096/256
+        jsr scanv
+        lda diff
+        bne +
+        lda #$5a
+        sta val
+        lda #<44032
+        ldx #>44032
+        ldy #32768/256
+        jsr scanv
+        lda diff
++       jsr okz             ; check 49: no tables written on the 320x240 screen
+
 ; ---- done: save the log and reset
         lda #<fname
         sta PAR+0
@@ -421,6 +517,112 @@ mode    ldy #0
         sta PAR+1
         #api 5,68
         rts
+
+; ---- store 39936..76799 := $11 (18 x 2048 from $3000)
+fill11  #fill $3000,2048,$11,0
+        lda #<39936
+        sta sa
+        lda #>39936
+        sta sa+1
+        lda #`39936
+        sta sa+2
+        ldx #18
+-       phx
+        lda #<$3000
+        sta PAR+0
+        lda #>$3000
+        sta PAR+1
+        lda sa
+        sta PAR+2
+        lda sa+1
+        sta PAR+3
+        lda sa+2
+        sta PAR+4
+        lda #<2048
+        sta PAR+5
+        lda #>2048
+        sta PAR+6
+        #api 12,7
+        clc
+        lda sa+1
+        adc #8
+        sta sa+1
+        bcc +
+        inc sa+2
++       plx
+        dex
+        bne -
+        rts
+
+; ---- wait 10 centiseconds (some 6 frames)
+frames  #api 1,1
+        lda PAR+0
+        clc
+        adc #10
+        sta cnt
+-       #api 1,1
+        lda PAR+0
+        cmp cnt
+        bne -
+        rts
+
+; ---- scan Y pages of the store from (X:A, bank 0): same = 0 if every byte is $11,
+;      diff = 0 if none is (scanv: the same against the byte in val)
+scan    pha
+        lda #$11
+        sta val
+        pla
+scanv   sta sa
+        stx sa+1
+        stz sa+2
+        sty np
+        lda #1
+        sta same
+        sta diff
+        stz nsame
+        stz ndiff
+-       lda #<$7000
+        sta PAR+0
+        lda #>$7000
+        sta PAR+1
+        lda sa
+        sta PAR+2
+        lda sa+1
+        sta PAR+3
+        lda sa+2
+        sta PAR+4
+        stz PAR+5
+        lda #1
+        sta PAR+6
+        #api 12,8
+        ldy #0
+scanb   lda $7000,y
+        cmp val
+        bne scand
+        lda #1
+        sta nsame
+        bra scann
+scand   lda #1
+        sta ndiff
+scann   iny
+        bne scanb
+        inc sa+1
+        bne +
+        inc sa+2
++       dec np
+        bne -
+        lda ndiff
+        bne +
+        stz same            ; no byte differed
++       lda nsame
+        bne +
+        stz diff            ; no byte was $11
++       rts
+same    .byte 0
+diff    .byte 0
+val     .byte $11
+nsame   .byte 0             ; 1: a byte was $11
+ndiff   .byte 0             ; 1: a byte was not
 
 ; ---- getrange A: log entry $80+A, error, then the 8 bytes at RAW+8*n (n = entry count)
 getrange   pha

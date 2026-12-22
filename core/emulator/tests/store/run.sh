@@ -2,7 +2,8 @@
 # Tests of the unified store (API group 12, functions 7..10) on the emulator.
 #   run.sh [emulator] [base emulator]
 # 1. storetest.asm: copy in, copy out, swap (also of the calling code), the bounds checks,
-#    the ranges; it writes STORE.RES, which check.py checks.
+#    the ranges, blitter pages 82,83 (37-43), and the mode 8 window tables that the firmware
+#    writes into the video RAM each frame (44-49); it writes STORE.RES, which check.py checks.
 # 2. If a base emulator (one built without the store) is given: reg.bsc, drawing, a .gfx
 #    file, tiles and sprites, recorded for 400 frames by both; every frame must be the same.
 # 3. With the base emulator too: fio.bsc, file operations and directory listings through
