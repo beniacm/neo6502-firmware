@@ -134,8 +134,12 @@ char *DSPGetString(uint8_t *command,uint8_t paramOffset) {
 //		File names: a length-prefixed string in 6502 memory made ASCIIZ, in one of two
 //		buffers used in turn (a call takes two names at most: rename, copy).
 //
-static char nameBuffer[2][DSP_NAME_SIZE];
+static char nameBuffer[2][DSP_NAME_SIZE] __attribute__((aligned(4)));
 static int nameNext = 0;
+
+uint8_t *DSPNameArea(void) {  													// Both, as one area of 2 x DSP_NAME_SIZE
+	return (uint8_t *)nameBuffer;  												// (for a file copy, once the names are
+}  																				// no longer needed)
 
 char *DSPNameBuffer(void) {
 	nameNext ^= 1;

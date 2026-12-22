@@ -42,10 +42,52 @@ pico_sdk_init()
 
 add_compile_options(-Wall -Werror -O2)
 
-# The unified store's size (interface/memory.h): cmake -DNEO_STORE_SIZE=0x1CC00 for less than 128k.
-if(DEFINED NEO_STORE_SIZE)
-    add_compile_definitions(STORE_SIZE=${NEO_STORE_SIZE})
-endif()
+# The unified store's size (interface/memory.h). 128k (0x20000) needs RAM that only the
+# options below that change what a program sees can give (NEO_HDMI_SOUND, NEO_TMDS_BUFFERS,
+# NEO_UART_RX, NEO_USBS_RX), so the default is the largest size that fits without them:
+#   cmake -DNEO_STORE_SIZE=0x20000 -DNEO_HDMI_SOUND=0 -DNEO_TMDS_BUFFERS=2 ...
+# The linker refuses a build that leaves too little heap (sources/CMakeLists.txt).
+set(NEO_STORE_SIZE 0x1E800 CACHE STRING "Unified store bytes")
+add_compile_definitions(STORE_SIZE=${NEO_STORE_SIZE})
+
+# RAM for the 128k store. Each of these can be set back (e.g. -DNEO_FS_TINY=0) to find a fault
+# on the board; the defaults are what the 128k build needs.
+#   NEO_OWN_STRTOD      string to number (API maths) without the heap: strtod.c
+#   NEO_FS_TINY         FatFs files share their drive's sector buffer (512 bytes a file)
+#   NEO_FS_VOLUMES      FatFs drives (USB sticks at once)
+#   NEO_CDC_BUFSIZE     USB serial (device) receive and send FIFOs, bytes each
+#   NEO_CDCH_BUFSIZE    USB serial adapter (host) receive and send FIFOs, bytes each
+#   NEO_SOUND_IN_FLASH  the sound interrupt's code runs from flash, not RAM
+#   NEO_CODE_TO_FLASH   code marked for RAM that only code in flash calls goes to flash
+#                       (sources/linker/default_text_excludes.incl)
+#   NEO_SIMPLE_HEAP     the heap only gives (the DVI buffers at start): heap.c
+# These change what a program or the screen can do; they are off (as before) by default:
+#   NEO_HDMI_SOUND      sound over HDMI (0: the API says it cannot be on)
+#   NEO_TMDS_BUFFERS    DVI line buffers, 3 (2: the video core can work one line ahead less)
+#   NEO_UART_RX         UART receive buffer bytes (a power of 2; the API reads from it)
+#   NEO_USBS_RX         USB serial adapter receive buffer bytes (a power of 2; the API
+#                       documents up to 2047 bytes buffered)
+option(NEO_OWN_STRTOD "String to number without the heap" ON)
+option(NEO_FS_TINY "FatFs files share the drive's sector buffer" ON)
+set(NEO_FS_VOLUMES 2 CACHE STRING "FatFs drives")
+set(NEO_CDC_BUFSIZE 256 CACHE STRING "USB serial device FIFO bytes")
+set(NEO_CDCH_BUFSIZE 128 CACHE STRING "USB serial adapter FIFO bytes")
+option(NEO_SOUND_IN_FLASH "Sound interrupt code in flash" ON)
+option(NEO_CODE_TO_FLASH "RAM code called only from flash goes to flash" ON)
+option(NEO_SIMPLE_HEAP "Heap that only gives" ON)
+option(NEO_HDMI_SOUND "Sound over HDMI" ON)
+set(NEO_TMDS_BUFFERS 3 CACHE STRING "DVI line buffers")
+set(NEO_UART_RX 2048 CACHE STRING "UART receive buffer bytes")
+set(NEO_USBS_RX 2048 CACHE STRING "USB serial adapter receive buffer bytes")
+foreach(v NEO_OWN_STRTOD NEO_FS_TINY NEO_SOUND_IN_FLASH NEO_SIMPLE_HEAP NEO_HDMI_SOUND)
+    if(${v})
+        add_compile_definitions(${v}=1)
+    else()
+        add_compile_definitions(${v}=0)
+    endif()
+endforeach()
+add_compile_definitions(NEO_FS_VOLUMES=${NEO_FS_VOLUMES} NEO_CDC_BUFSIZE=${NEO_CDC_BUFSIZE} NEO_CDCH_BUFSIZE=${NEO_CDCH_BUFSIZE}
+    DVI_N_TMDS_BUFFERS=${NEO_TMDS_BUFFERS} NEO_UART_RX=${NEO_UART_RX} NEO_USBS_RX=${NEO_USBS_RX})
 
 # To change the default serial config for all apps, pass e.g.
 #   cmake -DDVI_DEFAULT_SERIAL_CONFIG=pimoroni_demo_hdmi_cfg ..

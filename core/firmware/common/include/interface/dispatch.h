@@ -25,6 +25,7 @@ void DSPReset(void);
 char *DSPGetString(uint8_t *command,uint8_t paramOffset);
 const char *DSPGetName(uint8_t *command,uint8_t paramOffset);
 char *DSPNameBuffer(void);
+uint8_t *DSPNameArea(void);
 #define DSP_NAME_SIZE (256)
 void DSPSetName(uint8_t *command,uint8_t paramOffset, const char *value);
 uint16_t DSPGetInt16(uint8_t *command,uint8_t paramOffset);

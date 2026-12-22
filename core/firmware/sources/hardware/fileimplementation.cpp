@@ -14,7 +14,7 @@
 #include <inttypes.h>
 #include "ff.h"
 
-static constexpr int COPY_BUFFER_SIZE = 512;  									// One sector
+static constexpr int COPY_BUFFER_SIZE = 2 * DSP_NAME_SIZE;  					// One sector
 
 static FIL fileHandles[FIO_NUM_FILES];
 
@@ -64,11 +64,12 @@ static uint8_t convertError(FRESULT result) {
 }
 
 //
-//		The two files of a copy, and its buffer: fixed, so a copy needs no heap. A file
-//		still open when the copy ends (as at an error) is closed.
+//		The two files of a copy: fixed, so a copy needs no heap. A file still open when the
+//		copy ends (as at an error) is closed. The data goes through the API's two file name
+//		buffers (DSPNameArea), which the names were in: once both files are open, FatFs
+//		does not look at the names again.
 //
 static FIL copyFiles[2];
-static uint8_t copyBuffer[COPY_BUFFER_SIZE];
 namespace {
 	struct FilClose {
 		FIL *f;
@@ -102,6 +103,7 @@ uint8_t FISCopyFile(const char * oldFilename, const char * newFilename) {
 	FIL *oldFile = &copyFiles[0],*newFile = &copyFiles[1];
 	FilClose closeOld = { oldFile },closeNew = { newFile };
 	oldFile->obj.fs = 0;newFile->obj.fs = 0;
+	uint8_t *copyBuffer = DSPNameArea();
 	FRESULT result = f_open(oldFile, oldFilename, FA_READ);
 	// CONWriteString("Opened '%s' for read -> %d\r", oldFilename, result);
 	if (result == FR_OK)

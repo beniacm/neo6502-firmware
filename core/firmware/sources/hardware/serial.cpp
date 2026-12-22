@@ -23,7 +23,11 @@
 #define UART_TX_PIN 28
 #define UART_RX_PIN 29
 
+#ifdef NEO_UART_RX  																// (set by the build)
+#define UART_RX_BUFFER_SIZE 	(NEO_UART_RX)
+#else
 #define UART_RX_BUFFER_SIZE 	(2048)
+#endif
 
 static uint8_t rxBuffer[UART_RX_BUFFER_SIZE];
 static volatile uint16_t writeAddress;

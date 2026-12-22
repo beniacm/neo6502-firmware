@@ -33,10 +33,10 @@ target_sources(firmware PRIVATE main.cpp
     hardware/dvi_320x240x256.cpp hardware/text/text_kernel.S hardware/text/text_setup.c hardware/tmds_line_lut.S
     hardware/layers/layers.c hardware/layers/lay_kernel.S hardware/layers/lay_copper.S hardware/layers/tmds_pairs.c
     hardware/layers/lay8.c hardware/layers/lay8_kernel.S
-    hardware/hdmi/hdmi_sound.c hardware/hdmi/hda_lists.c hardware/hdmi/hda.c hardware/hdmi/hda_kernel.S
     hardware/usbdriver.cpp  hardware/timer.cpp  hardware/sound.cpp
     hardware/fileimplementation.cpp hardware/flashstore.cpp hardware/tick.cpp hardware/serial.cpp hardware/ports.cpp hardware/usbserial.cpp hardware/pclink.cpp
     hardware/GamepadController.cpp ${PADSOURCES} hardware/cxxruntime.cpp
+    ${COMMONSRC}/strtod.c hardware/heap.c
 
     #
     #       CPU type (pretty much permanently PIO now)
@@ -102,7 +102,21 @@ target_link_options(firmware PRIVATE
 )
 
 target_compile_definitions(firmware PRIVATE HDA_STEREO=1)             # sound over HDMI: left and right
-target_compile_definitions(firmware PRIVATE PICO_CORE1_STACK_SIZE=0x3C0)   # (in scratch X, with the text kernel)
+target_compile_definitions(firmware PRIVATE PICO_CORE1_STACK_SIZE=0x3C0)
+if(NEO_HDMI_SOUND)
+    target_sources(firmware PRIVATE hardware/hdmi/hdmi_sound.c hardware/hdmi/hda_lists.c hardware/hdmi/hda.c hardware/hdmi/hda_kernel.S)
+endif()
+
+# The heap: what the linker must leave after .bss, so a firmware without it does not link.
+# Its only user is dvi_init at start: 3 line buffers of 3840 and 4 queues of 36 bytes, with
+# 8 bytes of each block's header (heap.c) 11,736 bytes; 12,032 leaves 296 over. Without
+# NEO_OWN_STRTOD the library's strtod keeps up to some 6.9 KB more on the heap (measured).
+# (NEO_TMDS_BUFFERS line buffers of 3848 with the header.)
+math(EXPR NEO_HEAP "${NEO_TMDS_BUFFERS} * 3848 + 4 * 48 + 296")
+if(NOT NEO_OWN_STRTOD)
+    math(EXPR NEO_HEAP "${NEO_HEAP} + 7168")
+endif()
+target_compile_definitions(firmware PRIVATE PICO_HEAP_SIZE=${NEO_HEAP})   # (in scratch X, with the text kernel)
 if(HIRES_STATS)                         # cmake -DHIRES_STATS=1: line timing in the picture (mode 9: registers +24)
     target_compile_definitions(firmware PRIVATE HIRES_STATS=1)
 endif()
@@ -113,7 +127,13 @@ set_source_files_properties(${picodvi_SOURCE_DIR}/software/libdvi/dvi.c PROPERTI
     COMPILE_OPTIONS "-include;${CMAKE_CURRENT_LIST_DIR}/../include/system/dvi_repeat.h")
 
 # The C++ unwinder in flash, not in RAM (3 KB): our default_text_excludes.incl before the SDK's.
-set_property(TARGET firmware APPEND PROPERTY PICO_TARGET_LINKER_SCRIPT_OVERRIDE_PATHS ${CMAKE_CURRENT_LIST_DIR}/linker)
+# NEO_CODE_TO_FLASH: code marked for RAM that only flash code calls goes to flash (linker/);
+# off, as before (linker_ram/).
+if(NEO_CODE_TO_FLASH)
+    set_property(TARGET firmware APPEND PROPERTY PICO_TARGET_LINKER_SCRIPT_OVERRIDE_PATHS ${CMAKE_CURRENT_LIST_DIR}/linker)
+else()
+    set_property(TARGET firmware APPEND PROPERTY PICO_TARGET_LINKER_SCRIPT_OVERRIDE_PATHS ${CMAKE_CURRENT_LIST_DIR}/linker_ram)
+endif()
 
 target_include_directories(firmware PUBLIC ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_CURRENT_LIST_DIR}/hardware)
 pico_add_extra_outputs(firmware)

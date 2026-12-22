@@ -1,0 +1,6 @@
+/* Neo6502: as the SDK's, but the C++ unwinder (3 KB, never run in normal use) stays in flash;
+   the rest of libgcc and libm goes to RAM as before. */
+*libgcc.a:unwind-arm.o(.text*)
+*libgcc.a:libunwind.o(.text*)
+*libgcc.a:pr-support.o(.text*)
+*(EXCLUDE_FILE(*libgcc.a: *libm.a:) .text*)

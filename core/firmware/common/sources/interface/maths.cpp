@@ -12,6 +12,13 @@
 
 #include "common.h"
 
+#if defined(PICO) && NEO_OWN_STRTOD  											// String to number without the heap
+#include "interface/strtod.h"  													// (see strtod.c)
+#define STRTOD(s,e) NEOStrToD(s,e)
+#else
+#define STRTOD(s,e) strtod(s,e)
+#endif
+
 //
 //		Address of register 1.
 //
@@ -186,7 +193,7 @@ void MATHProcessDecimal(uint8_t *command) {
 
 static bool _MATHStringToFloatChecked(const char *szBuffer,float *pfResult) {
 	char *endPtr;
-    *pfResult = (float)(strtod(szBuffer, &endPtr));
+    *pfResult = (float)(STRTOD(szBuffer, &endPtr));
     return endPtr != szBuffer && *endPtr == '\0';
 }
 
@@ -237,6 +244,23 @@ void MATHConvertNumberToString(uint8_t *command) {
 	}
 	strcpy((char *)(mem+1),szBuffer);
 	mem[0] = strlen((char *)(mem+1)); 													// Length of string.
+}
+
+// ***************************************************************************************
+//
+//		Random numbers: the C library's rand(), the same numbers from the same start, but
+//		without the library's per-thread state (632 bytes of RAM) that rand() brings in.
+//
+// ***************************************************************************************
+
+int MATHRandom(void) {
+#ifdef PICO
+	static uint64_t next = 1;  													// As newlib: 64 bit LCG, seed 1
+	next = next * 6364136223846793005ULL + 1;
+	return (int)((next >> 32) & 0x7FFFFFFF);
+#else
+	return rand();  															// (the emulator as before)
+#endif
 }
 
 // ***************************************************************************************

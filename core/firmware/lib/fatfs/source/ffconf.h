@@ -166,7 +166,11 @@
 / Drive/Volume Configurations
 /---------------------------------------------------------------------------*/
 
+#ifdef NEO_FS_VOLUMES  /* Neo6502: set by the build (CMakeLists.txt) */
+#define FF_VOLUMES		NEO_FS_VOLUMES
+#else
 #define FF_VOLUMES		4
+#endif
 /* Number of volumes (logical drives) to be used. (1-10) */
 
 
@@ -224,7 +228,11 @@
 / System Configurations
 /---------------------------------------------------------------------------*/
 
+#if defined(NEO_FS_TINY) && NEO_FS_TINY  /* Neo6502: set by the build */
+#define FF_FS_TINY		1
+#else
 #define FF_FS_TINY		0
+#endif
 /* This option switches tiny buffer configuration. (0:Normal or 1:Tiny)
 /  At the tiny configuration, size of file object (FIL) is shrinked FF_MAX_SS bytes.
 /  Instead of private sector buffer eliminated from the file object, common sector

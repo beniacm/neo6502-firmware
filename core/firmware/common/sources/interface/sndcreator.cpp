@@ -70,10 +70,10 @@
 
 #include "common.h"
 
-#ifdef PICO
-#define RAMFUNC(x)  __time_critical_func(x)
-#define RAMDATA     __not_in_flash("snd")
-#else
+#if defined(PICO) && !NEO_SOUND_IN_FLASH  									// (NEO_SOUND_IN_FLASH: the build's
+#define RAMFUNC(x)  __time_critical_func(x)  									// choice; the sample interrupt is on
+#define RAMDATA     __not_in_flash("snd")  										// core 0, which writes the flash with
+#else  																			// interrupts off)
 #define RAMFUNC(x)  x
 #define RAMDATA
 #endif

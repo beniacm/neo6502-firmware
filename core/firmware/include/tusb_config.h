@@ -55,8 +55,11 @@
 // (control requests only) so that picotool can reboot into BOOTSEL.
 #define CFG_TUD_ENDPOINT0_SIZE      64
 #define CFG_TUD_CDC                 1
-#define CFG_TUD_CDC_RX_BUFSIZE      1024
-#define CFG_TUD_CDC_TX_BUFSIZE      1024
+#ifndef NEO_CDC_BUFSIZE                                                         // (set by the build)
+#define NEO_CDC_BUFSIZE             1024
+#endif
+#define CFG_TUD_CDC_RX_BUFSIZE      NEO_CDC_BUFSIZE
+#define CFG_TUD_CDC_TX_BUFSIZE      NEO_CDC_BUFSIZE
 #define CFG_TUD_CDC_EP_BUFSIZE      64
 #define CFG_TUD_MSC                 0
 #define CFG_TUD_HID                 0
@@ -71,8 +74,13 @@
 #define CFG_TUH_CDC_CP210X          1
 #define CFG_TUH_CDC_CH34X           1
 #define CFG_TUH_CDC_PL2303          1
+#ifdef NEO_CDCH_BUFSIZE                                                          // (set by the build; USB
+#define CFG_TUH_CDC_RX_BUFSIZE      NEO_CDCH_BUFSIZE                            // flow control holds the
+#define CFG_TUH_CDC_TX_BUFSIZE      NEO_CDCH_BUFSIZE                            // rest at the adapter)
+#else
 #define CFG_TUH_CDC_RX_BUFSIZE      512
 #define CFG_TUH_CDC_TX_BUFSIZE      256
+#endif
 // 115200 8N1 when the adapter is plugged in. The control lines are left alone:
 // on ESP32 boards DTR/RTS drive EN and BOOT.
 #define CFG_TUH_CDC_LINE_CODING_ON_ENUM { 115200, CDC_LINE_CODING_STOP_BITS_1, CDC_LINE_CODING_PARITY_NONE, 8 }
@@ -86,7 +94,7 @@
 
 //------------- HID -------------//
 #define CFG_TUH_HID_EPIN_BUFSIZE    64
-#define CFG_TUH_HID_EPOUT_BUFSIZE   64
+#define CFG_TUH_HID_EPOUT_BUFSIZE   8  // the firmware sends no HID reports (LEDs go by control requests)
 
 #ifdef __cplusplus
  }

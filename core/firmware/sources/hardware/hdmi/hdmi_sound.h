@@ -16,11 +16,14 @@
 #define HDMI_SOUND_H
 #include <stdint.h>
 #include <stdbool.h>
+#if !defined(NEO_HDMI_SOUND) || NEO_HDMI_SOUND
 #include "hda.h"
+#endif
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+#if !defined(NEO_HDMI_SOUND) || NEO_HDMI_SOUND
 struct dvi_inst;
 
 extern hda hdaState;
@@ -43,6 +46,15 @@ static inline void HDMISoundSample(uint32_t sample) {
 	if (hdmiSoundOn) hda_push(&hdaState,(hda_sample)sample);
 }
 
+#else                                                                           // Built without it (NEO_HDMI_SOUND=0):
+struct dvi_inst;                                                                // never on, the API says it cannot be
+static const uint8_t hdmiSoundWanted = 0,hdmiSoundOn = 0;
+static inline void HDMISoundInit(struct dvi_inst *inst) { (void)inst; }
+static inline void HDMISoundIrqs(void) { }
+static inline void HDMISoundSwitch(void) { }
+static inline bool HDMISoundRequest(bool on) { (void)on;return false; }
+static inline void HDMISoundSample(uint32_t sample) { (void)sample; }
+#endif
 #ifdef __cplusplus
 }
 #endif

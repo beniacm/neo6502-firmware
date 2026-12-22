@@ -12,7 +12,11 @@
 #include "common.h"
 #include "tusb.h"
 
-#define USBS_RX_BUFFER_SIZE 	(2048)  										// Must be a power of 2
+#ifdef NEO_USBS_RX  																// (set by the build)
+#define USBS_RX_BUFFER_SIZE 	(NEO_USBS_RX)
+#else
+#define USBS_RX_BUFFER_SIZE 	(2048)
+#endif  										// Must be a power of 2
 #define USBS_TIMEOUT_MS 		(250)  											// Give up writing after
 
 static int cdcIndex = -1;  														// TinyUSB CDC index, -1 = none

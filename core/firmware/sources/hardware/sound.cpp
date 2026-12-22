@@ -56,7 +56,11 @@ static volatile int buzzerMask = -1;                                            
 static int pwmError = 0;                                                        // What the pin's 315 levels left out
 static uint32_t timeMean = 0,timeLongest = 0;                                   // System clocks, mean x 256
 
+#if NEO_SOUND_IN_FLASH  															// (see sndcreator.cpp)
+void pwm_interrupt_handler() {
+#else
 void __time_critical_func(pwm_interrupt_handler)() {
+#endif
     uint32_t start = systick_hw->cvr;                                           // (counts down)
     pwm_clear_irq(pwm_gpio_to_slice_num(AUDIO_PIN));
     uint32_t sample = SNDGetNextSampleStereo();                                 // Left, right: -32767 .. 32767
@@ -104,7 +108,11 @@ void SNDSampleTime(uint8_t *report) {
 
 uint8_t SNDHdmiSound(uint8_t request,uint8_t *report) {
     if (request <= 1) HDMISoundRequest(request != 0);
+#if NEO_HDMI_SOUND
     uint16_t v[3] = { hdaState.under,hdaState.over,(uint16_t)(hdmiSoundIrqClocks > 0xFFFF ? 0xFFFF : hdmiSoundIrqClocks) };
+#else
+    uint16_t v[3] = { 0,0,0 };
+#endif
     for (int i = 0;i < 3;i++) { report[2*i] = v[i] & 0xFF;report[2*i+1] = v[i] >> 8; }
     return hdmiSoundWanted;
 }

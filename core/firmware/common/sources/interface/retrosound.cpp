@@ -37,6 +37,11 @@
 #else
 #define TIMECRITICAL(x) x
 #endif
+#if defined(PICO) && !NEO_SOUND_IN_FLASH  										// The sample code (core 0's sound
+#define SAMPLEFUNC(x) __time_critical_func(x)  									// interrupt), see sndcreator.cpp
+#else
+#define SAMPLEFUNC(x) x
+#endif
 
 #define RSD_REGS        (13)
 #define RSD_MIN_BIT     (4)                                                 // Shortest bit, us
@@ -87,7 +92,7 @@ static inline int32_t _RSDBitTime(uint8_t *p) {
 //
 //      The stream's next bit: the clock ticks, and the data moves on if there is any.
 //
-static uint8_t TIMECRITICAL(_RSDNextStreamBit)(uint8_t *r) {
+static uint8_t SAMPLEFUNC(_RSDNextStreamBit)(uint8_t *r) {
     _RSDSet16(r+10,_RSDGet16(r+10)+1);
     uint16_t left = _RSDGet16(r+6);
     if (left == 0) { strBit = 0;return 0; }
@@ -108,7 +113,7 @@ static uint8_t TIMECRITICAL(_RSDNextStreamBit)(uint8_t *r) {
 //
 // ***************************************************************************************
 
-int TIMECRITICAL(RSDGetSample)(void) {
+int SAMPLEFUNC(RSDGetSample)(void) {
     if (rsdRegisters == 0) return 0;
     uint8_t *r = cpuMemory + rsdRegisters;
     uint8_t mode = r[0];
