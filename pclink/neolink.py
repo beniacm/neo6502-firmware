@@ -12,6 +12,7 @@ the Neo uses as its USB stick.
   neolink.py type -n 'abc'                 ... without Enter
   neolink.py key Esc [down|up|tap]         a key by name (HID code), tap default
   neolink.py shot out.png                  screenshot (320x240, exact pixels)
+  neolink.py shot out.raw                  ... as bytes: 768 of palette, 76800 of pixels
   neolink.py reset                         restart the Neo6502
   neolink.py bootsel                       reboot into the USB bootloader
   neolink.py flash firmware.uf2            BOOTSEL, load, run (needs picotool)
@@ -170,6 +171,10 @@ class Link:
             if not self.frame_event.wait(10):
                 return {'error': 'no screen dump'}
             pal, pix = self.frame
+            if req['file'].endswith('.raw'):                    # the bytes as they came: palette, pixels
+                with open(req['file'], 'wb') as f:
+                    f.write(pal + pix)
+                return {'ok': True, 'file': req['file']}
             from PIL import Image
             img = Image.frombytes('P', (320, 240), pix)
             img.putpalette(pal)
