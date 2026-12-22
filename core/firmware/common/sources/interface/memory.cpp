@@ -17,15 +17,14 @@
 
 #ifdef PICO
 /* _Alignas(MEMORY_SIZE) */ uint8_t cpuMemory[MEMORY_SIZE] __attribute__((aligned(4))) = {0};	// Processor memory, aligned for Pico
-uint8_t gfxObjectMemory[GFX_MEMORY_SIZE] __attribute__((aligned(4))) = {0};	// Graphics objects memory. (Modes 8 and 9 read
-																				// words from all three memories.)
-uint8_t graphicsMemory[MAXGRAPHICSMEMORY] __attribute__((aligned(4))) = {0};								// RAM used for graphics and console text.
+uint8_t graphicsMemory[STORE_SIZE] __attribute__((aligned(4))) = {0};  		// The unified store: video RAM, graphics
+																				// objects, free. (Modes 8 and 9 read words
+																				// from it and from the 6502's memory.)
 uint16_t consoleMemory[MAXCONSOLEMEMORY] = {0};  								// Console RAM
 
 #else
 uint8_t cpuMemory[MEMORY_SIZE] = {0};
-uint8_t gfxObjectMemory[GFX_MEMORY_SIZE] = {0};
-uint8_t graphicsMemory[MAXGRAPHICSMEMORY] __attribute__((aligned(4))) = {0};
+uint8_t graphicsMemory[STORE_SIZE] __attribute__((aligned(4))) = {0};
 uint16_t consoleMemory[MAXCONSOLEMEMORY] = {0};  					
 #endif
 
@@ -71,5 +70,6 @@ void MEMLoadBasic(void) {
 //		==== 		========
 //		16-01-24 	Cleared memory on restart (not loading graphics library could crash)
 //		30-11-26 	loadROM() back to memcpy, no sleeps (core 1 cursor code moved to RAM)
+//		22-12-26 	Video RAM and graphics objects are one 128k block, the unified store
 //
 // ***************************************************************************************

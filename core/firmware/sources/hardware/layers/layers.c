@@ -22,8 +22,9 @@ extern uint8_t cpuMemory[],gfxObjectMemory[],graphicsMemory[];
 void GFXGetPalette(uint8_t colour,uint8_t *r,uint8_t *g,uint8_t *b);
 #else
 #include "pico.h"
+#include <stdint.h>
+#include "interface/memory.h"                                                   // (gfxObjectMemory is in graphicsMemory)
 #define RAMFUNC __attribute__((noinline,section(".time_critical.layers")))
-extern uint8_t cpuMemory[],gfxObjectMemory[],graphicsMemory[];
 void LAYGetPalette(uint8_t colour,uint8_t *rgb);
 #endif
 void line_lut320(uint32_t *out,const uint8_t *src,const uint32_t *tab);

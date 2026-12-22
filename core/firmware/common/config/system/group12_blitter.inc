@@ -124,3 +124,36 @@ GROUP 12 Blitter
     DOCUMENTATION
         Returns the size of the flash store in 64k pages (from page A0) in Parameter:0, 0 if there is none.
 
+    FUNCTION 7 Store Write
+        *DERROR = STRTransfer(STORE_WRITE,DSPGetInt16(DPARAMS,0),DPARAMS[2] | (DPARAMS[3] << 8) | (DPARAMS[4] << 16),DSPGetInt16(DPARAMS,5));
+    DOCUMENTATION
+        The store is one block of 128k (store addresses 0 to 1FFFF) holding the video RAM (0..12BFF, pages 80,81), the graphics
+        objects (12C00..1ABFF, page 90) and 21504 bytes (1AC00..1FFFF) that only functions 7 to 10 reach. This function copies
+        Parameters:5,6 bytes of 6502 memory from Parameters:0,1 to the store at Parameters:2,3,4. Sets the error flag, and changes
+        nothing, if either range does not fit in its memory or the 6502 range meets the control block.
+
+    FUNCTION 8 Store Read
+        *DERROR = STRTransfer(STORE_READ,DSPGetInt16(DPARAMS,0),DPARAMS[2] | (DPARAMS[3] << 8) | (DPARAMS[4] << 16),DSPGetInt16(DPARAMS,5));
+    DOCUMENTATION
+        Copies Parameters:5,6 bytes from the store at Parameters:2,3,4 to 6502 memory at Parameters:0,1. Errors as function 7.
+
+    FUNCTION 9 Store Swap
+        *DERROR = STRTransfer(STORE_SWAP,DSPGetInt16(DPARAMS,0),DPARAMS[2] | (DPARAMS[3] << 8) | (DPARAMS[4] << 16),DSPGetInt16(DPARAMS,5));
+    DOCUMENTATION
+        Exchanges Parameters:5,6 bytes of 6502 memory at Parameters:0,1 with the store at Parameters:2,3,4. Errors as function 7.
+        The 6502 is held meanwhile and runs on with the new memory, from the instruction after the write to the control port:
+        a range that holds that instruction continues in what was swapped in.
+
+    FUNCTION 10 Store Range
+        {
+            uint32_t start,end;
+            *DERROR = STRRange(DPARAMS[0],&start,&end);
+            DSPSetInt32(DPARAMS,0,start);DSPSetInt32(DPARAMS,4,end);
+        }
+    DOCUMENTATION
+        Returns a range of the store, from Parameters:0..3 up to (not including) Parameters:4..7, chosen by Parameter:0.
+        0: the whole store. 1: what is free now, after the graphics objects of the loaded .gfx graphics (as their header says).
+        2: what is always free, the part only functions 7 to 10 reach. 3: the video RAM from 0 that the display does not use in
+        the mode it is in now (none for the 320x240 screen, the part below the tables in modes 7 and 8, all in mode 9); what a
+        program keeps there itself is not counted. Sets the error flag for any other number.
+

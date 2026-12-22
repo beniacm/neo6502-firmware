@@ -36,7 +36,11 @@ void GFXGetPalette(uint8_t colour,uint8_t *r,uint8_t *g,uint8_t *b);
 #define RAMDATA __attribute__((section(".scratch_x.lay8data")))                 // Read while a line is made
 void LAYGetPalette(uint8_t colour,uint8_t *rgb);
 #endif
+#ifdef LAY_BENCH
 extern uint8_t cpuMemory[],gfxObjectMemory[],graphicsMemory[];
+#else
+#include "interface/memory.h"                                                   // (gfxObjectMemory is in graphicsMemory)
+#endif
 extern uint32_t layFaults;                                                      // (lay_kernel.S)
 
 #define L8C_LIMIT       6700                                                    // Clocks: all a line may take,
