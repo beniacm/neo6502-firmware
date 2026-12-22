@@ -23,24 +23,21 @@ static uint8_t FIOReadByte(uint8_t *commandPtr);
 
 void FIODirectory(const char *subString) {
 	if (FISOpenDir(".") == 0) {
-		std::string buffer;
+		char *buffer = DSPNameBuffer();  											// (a file name buffer)
 		uint32_t fileSize;
 		uint8_t attribs;
-
-		buffer.reserve(64);
-		while (FISReadDir(buffer, &fileSize, &attribs) == 0) {
+		while (FISReadDir(buffer, DSP_NAME_SIZE, &fileSize, &attribs) == 0) {
 			if (buffer[0] != '.') {
 				if (fileSize >= 0) {
-					if (strstr(buffer.c_str(),subString) != NULL) {
-						while (buffer.size() < 32)
-						 	buffer += ' ';
+					if (strstr(buffer,subString) != NULL) {
+						size_t n = strlen(buffer);  									// The name, to 32 characters
+						while (n < 32) buffer[n++] = ' ';  							// (written as a format string,
+						buffer[n] = '\0';  											// as it always was), then <Dir>
+						CONWriteString(buffer);  										// or the size
 						if (attribs & FIOATTR_DIR)
-							buffer += "<Dir>";
-						else {
-							buffer += std::to_string(fileSize);
-							buffer += " bytes.";
-						}
-						CONWriteString(buffer.c_str());
+							CONWriteString("<Dir>");
+						else
+							CONWriteString("%lu bytes.",(unsigned long)fileSize);
 						CONWrite('\r');
 					}
 				}
@@ -56,12 +53,12 @@ void FIODirectory(const char *subString) {
 //
 // ***************************************************************************************
 
-uint8_t FIOReadFile(const std::string& fileName,uint16_t loadAddress,uint8_t *commandPtr) {
+uint8_t FIOReadFile(const char * fileName,uint16_t loadAddress,uint8_t *commandPtr) {
 	STOInitialise();
-	DEBUGLOG("Trying to read header for %s\n",fileName.c_str());	
+	DEBUGLOG("Trying to read header for %s\n",fileName);	
 	uint8_t *header = commandPtr+4;  												// Header goes here.
 	header[0] = header[1] = header[2] = header[3] = 0;  							// Zero the space to receive the header.
-	uint8_t error = FISOpenFileHandle(0,fileName.c_str(),FIOMODE_RDONLY);  			// Try to open the file	
+	uint8_t error = FISOpenFileHandle(0,fileName,FIOMODE_RDONLY);  			// Try to open the file	
 	if (error != 0) return error;													// Failed.
 	uint16_t loadRequired = 8;  	 												// Read the first 4 bytes.
 	FISReadFileHandle(0,header-cpuMemory,&loadRequired);
@@ -145,9 +142,9 @@ static uint8_t FIOReadByte(uint8_t *commandPtr) {
 //
 // ***************************************************************************************
 
-uint8_t FIOReadFileBasic(const std::string& fileName,uint16_t loadAddress) {
+uint8_t FIOReadFileBasic(const char * fileName,uint16_t loadAddress) {
 	STOInitialise();
-	DEBUGLOG("Reading %s to $%x\n",fileName.c_str(),loadAddress);
+	DEBUGLOG("Reading %s to $%x\n",fileName,loadAddress);
 	uint16_t maxRead = (loadAddress == 0xFFFF) ? GFX_MEMORY_SIZE : 0x10000-loadAddress;
 	uint8_t error = FISOpenFileHandle(0,fileName,FIOMODE_RDONLY);
 	if (error == 0) {
@@ -166,7 +163,7 @@ uint8_t FIOReadFileBasic(const std::string& fileName,uint16_t loadAddress) {
 //
 // ***************************************************************************************
 
-uint8_t FIOWriteFile(const std::string& filename,uint16_t startAddress,uint16_t size) {
+uint8_t FIOWriteFile(const char * filename,uint16_t startAddress,uint16_t size) {
 	STOInitialise();
 	if (startAddress == 0xFFFF) return 1;
 	uint8_t error = FISOpenFileHandle(0,filename,FIOMODE_RDWR_CREATE);
@@ -185,7 +182,7 @@ uint8_t FIOWriteFile(const std::string& filename,uint16_t startAddress,uint16_t 
 //
 // ***************************************************************************************
 
-uint8_t FIOExistsFile(const std::string& filename,uint8_t *pExistsFlag) {
+uint8_t FIOExistsFile(const char * filename,uint8_t *pExistsFlag) {
 	uint8_t error,mode;
 	uint32_t size;
 	error = FIOStatFile(filename,&size,&mode);
@@ -199,7 +196,7 @@ uint8_t FIOExistsFile(const std::string& filename,uint8_t *pExistsFlag) {
 //
 // ***************************************************************************************
 
-uint8_t FIORenameFile(const std::string& oldFilename, const std::string& newFilename) {
+uint8_t FIORenameFile(const char * oldFilename, const char * newFilename) {
 	uint8_t error,exists = 0;
 	error = FIOExistsFile(newFilename,&exists);
 	if (error != 0 || exists != 0) return 1;
@@ -212,7 +209,7 @@ uint8_t FIORenameFile(const std::string& oldFilename, const std::string& newFile
 //
 // ***************************************************************************************
 
-uint8_t FIOCopyFile(const std::string& oldFilename, const std::string& newFilename) {
+uint8_t FIOCopyFile(const char * oldFilename, const char * newFilename) {
 	return FISCopyFile(oldFilename, newFilename);
 }
 
@@ -222,7 +219,7 @@ uint8_t FIOCopyFile(const std::string& oldFilename, const std::string& newFilena
 //
 // ***************************************************************************************
 
-uint8_t FIODeleteFile(const std::string& filename) {
+uint8_t FIODeleteFile(const char * filename) {
 	return FISDeleteFile(filename);
 }
 
@@ -232,7 +229,7 @@ uint8_t FIODeleteFile(const std::string& filename) {
 //
 // ***************************************************************************************
 
-uint8_t FIOCreateDirectory(const std::string& filename) {
+uint8_t FIOCreateDirectory(const char * filename) {
 	return FISCreateDirectory(filename);
 }
 
@@ -242,7 +239,7 @@ uint8_t FIOCreateDirectory(const std::string& filename) {
 //
 // ***************************************************************************************
 
-uint8_t FIOChangeDirectory(const std::string& filename) {
+uint8_t FIOChangeDirectory(const char * filename) {
 	return FISChangeDirectory(filename);
 }
 
@@ -262,7 +259,7 @@ uint8_t FIOGetCurrentDirectory(char *target,int maxSize) {
 //
 // ***************************************************************************************
 
-uint8_t FIOStatFile(const std::string& filename, uint32_t* length, uint8_t* mode) {
+uint8_t FIOStatFile(const char * filename, uint32_t* length, uint8_t* mode) {
 	return FISStatFile(filename, length, mode);
 }
 
@@ -289,12 +286,12 @@ uint8_t FIOIsEndOfFileHandle(uint8_t fileno,uint8_t *pIsEndOfFile) {
 //
 // ***************************************************************************************
 
-uint8_t FIOOpenDir(const std::string& filename) {
+uint8_t FIOOpenDir(const char * filename) {
 	return FISOpenDir(filename);
 }
 
-uint8_t FIOReadDir(std::string& result, uint32_t* size, uint8_t* attribs) {
-	return FISReadDir(result, size, attribs);
+uint8_t FIOReadDir(char *result, int maxSize, uint32_t* size, uint8_t* attribs) {
+	return FISReadDir(result, maxSize, size, attribs);
 }
 
 uint8_t FIOCloseDir() {
@@ -307,7 +304,7 @@ uint8_t FIOCloseDir() {
 //
 // ***************************************************************************************
 
-uint8_t FIOSetFileAttributes(const std::string& filename, uint8_t attribs) {
+uint8_t FIOSetFileAttributes(const char * filename, uint8_t attribs) {
 	return FISSetFileAttributes(filename, attribs);
 }
 
@@ -317,7 +314,7 @@ uint8_t FIOSetFileAttributes(const std::string& filename, uint8_t attribs) {
 //
 // ***************************************************************************************
 
-uint8_t FIOOpenFileHandle(uint8_t fileno, const std::string& filename, uint8_t mode) {
+uint8_t FIOOpenFileHandle(uint8_t fileno, const char * filename, uint8_t mode) {
 	if (mode == FIOMODE_RDWR_CREATE) {  											// If open truncate 
 		uint8_t exists;
 		FIOExistsFile(filename,&exists);

@@ -283,7 +283,7 @@ void FDBWrite(uint8_t c) {
 //
 // ***************************************************************************************
 
-uint8_t FISRenameFile(const std::string& oldFilename, const std::string& newFilename) {
+uint8_t FISRenameFile(const char * oldFilename, const char * newFilename) {
 	std::string oldAbspath = getAbspath(oldFilename);
 	std::string newAbspath = getAbspath(newFilename);
 	printf("Renaming %s to %s: ", oldAbspath.c_str(), newAbspath.c_str());
@@ -303,7 +303,7 @@ uint8_t FISRenameFile(const std::string& oldFilename, const std::string& newFile
 //
 // ***************************************************************************************
 
-uint8_t FISCopyFile(const std::string& oldFilename, const std::string& newFilename) {
+uint8_t FISCopyFile(const char * oldFilename, const char * newFilename) {
 	std::string oldAbspath = getAbspath(oldFilename);
 	std::string newAbspath = getAbspath(newFilename);
 	printf("FISCopyFile('%s', '%s') -> ", oldAbspath.c_str(), newAbspath.c_str());
@@ -324,7 +324,7 @@ uint8_t FISCopyFile(const std::string& oldFilename, const std::string& newFilena
 //
 // ***************************************************************************************
 
-uint8_t FISDeleteFile(const std::string& filename) {
+uint8_t FISDeleteFile(const char * filename) {
 	std::string abspath = getAbspath(filename);
 	printf("FISDeleteFile('%s') -> ", abspath.c_str());
 	std::error_code ec;
@@ -344,7 +344,7 @@ uint8_t FISDeleteFile(const std::string& filename) {
 //
 // ***************************************************************************************
 
-uint8_t FISCreateDirectory(const std::string& filename) {
+uint8_t FISCreateDirectory(const char * filename) {
 	std::string abspath = getAbspath(filename);
 	printf("FISCreateDirectory('%s') -> ", abspath.c_str());
 	std::error_code ec;
@@ -366,7 +366,7 @@ uint8_t FISCreateDirectory(const std::string& filename) {
 //
 // ***************************************************************************************
 
-uint8_t FISChangeDirectory(const std::string& filename) {
+uint8_t FISChangeDirectory(const char * filename) {
 	std::string abspath = getAbspath(filename);
 	printf("FISChangeDirectory('%s') -> ", abspath.c_str());
 
@@ -406,7 +406,7 @@ uint8_t FISGetCurrentDirectory(char *target,int maxSize) {
 //
 // ***************************************************************************************
 
-uint8_t FISStatFile(const std::string& filename, uint32_t* length, uint8_t* attribs) {
+uint8_t FISStatFile(const char * filename, uint32_t* length, uint8_t* attribs) {
 	std::string abspath = getAbspath(filename);
 	printf("FISStatFile('%s') -> ", abspath.c_str());
 
@@ -429,7 +429,7 @@ uint8_t FISStatFile(const std::string& filename, uint32_t* length, uint8_t* attr
 //
 // ***************************************************************************************
 
-uint8_t FISSetFileAttributes(const std::string& filename, uint8_t attribs) {
+uint8_t FISSetFileAttributes(const char * filename, uint8_t attribs) {
 	std::string abspath = getAbspath(filename);
 	printf("FISSetFileAttributes('%s') -> ", abspath.c_str());
 
@@ -454,7 +454,7 @@ uint8_t FISSetFileAttributes(const std::string& filename, uint8_t attribs) {
 
 static std::filesystem::directory_iterator readDirIterator;
 
-uint8_t FISOpenDir(const std::string& filename) {
+uint8_t FISOpenDir(const char * filename) {
 	std::string abspath = getAbspath(filename);
 	printf("FISOpenDir('%s') -> ", abspath.c_str());
 	errno = 0;
@@ -468,16 +468,16 @@ uint8_t FISOpenDir(const std::string& filename) {
 	}
 }
 
-uint8_t FISReadDir(std::string& filename, uint32_t* size, uint8_t* attribs) {
+uint8_t FISReadDir(char *filename, int maxSize, uint32_t* size, uint8_t* attribs) {
 	printf("FISReadDir() -> ");
 
 	if (readDirIterator != std::filesystem::directory_iterator()) {
 		const auto& de = *readDirIterator++;
 
-		filename = de.path().filename().string();
+		snprintf(filename,maxSize,"%s",de.path().filename().string().c_str());
 		*size = de.is_regular_file() ? de.file_size() : 0;
 		*attribs = getAttributes(de.path().string());
-		printf("OK: '%s', length=0x%04x, attribus=0x%02x\n", filename.c_str(), *size, *attribs);
+		printf("OK: '%s', length=0x%04x, attribus=0x%02x\n", filename, *size, *attribs);
 		return FIOERROR_OK;
 	} else {
 		printf("Failed\n");
@@ -496,7 +496,7 @@ uint8_t FISCloseDir() {
 //
 // ***************************************************************************************
 
-uint8_t FISOpenFileHandle(uint8_t fileno, const std::string& filename, uint8_t mode) {
+uint8_t FISOpenFileHandle(uint8_t fileno, const char * filename, uint8_t mode) {
 	std::string abspath = getAbspath(filename);
 
 	if (fileno >= FIO_NUM_FILES)

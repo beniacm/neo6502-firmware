@@ -23,8 +23,10 @@ void DSPHandler(uint8_t *cBlock,uint8_t *memory);
 void DSPSync(void);
 void DSPReset(void);
 char *DSPGetString(uint8_t *command,uint8_t paramOffset);
-std::string DSPGetStdString(uint8_t *command,uint8_t paramOffset);
-void DSPSetStdString(uint8_t *command,uint8_t paramOffset, const std::string& value);
+const char *DSPGetName(uint8_t *command,uint8_t paramOffset);
+char *DSPNameBuffer(void);
+#define DSP_NAME_SIZE (256)
+void DSPSetName(uint8_t *command,uint8_t paramOffset, const char *value);
 uint16_t DSPGetInt16(uint8_t *command,uint8_t paramOffset);
 uint16_t DSPClampSize(uint32_t address,uint32_t size);
 uint32_t DSPGetInt32(uint8_t *command,uint8_t paramOffset);

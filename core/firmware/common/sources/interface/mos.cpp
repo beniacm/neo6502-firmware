@@ -58,7 +58,7 @@ static void _MOSUnpackParameters(uint8_t *cmd) {
 //
 // ***************************************************************************************
 
-#define CPPPARAM(n) 	std::string((const char *)(params[n]+1))
+#define CPPPARAM(n) 	((const char *)(params[n]+1))
 
 uint8_t MOSExecute(uint8_t *command) {
 	_MOSUnpackParameters(command);  											// Process parameters

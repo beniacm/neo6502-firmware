@@ -15,8 +15,33 @@
 #include "gamepads/Gamepad.h"
 
 #include <cstdint>
+#include <cstddef>
 #include <unordered_map>
 #include <memory>
+
+//
+//		The controllers are kept in an unordered_map as they always were (so they are
+//		counted in the same order), but nothing comes from the heap: the map's nodes and
+//		bucket arrays from a small fixed arena, the controller objects from fixed slots.
+//		tinyusb mounts CFG_TUH_HID interfaces at most, so a few of each are enough.
+//
+void *GMPArenaAllocate(std::size_t bytes);
+void GMPArenaFree(void *p);
+
+template <class T> struct GamepadArenaAllocator {
+	typedef T value_type;
+	GamepadArenaAllocator() noexcept {}
+	template <class U> GamepadArenaAllocator(const GamepadArenaAllocator<U> &) noexcept {}
+	T *allocate(std::size_t n) { return static_cast<T *>(GMPArenaAllocate(n * sizeof(T))); }
+	void deallocate(T *p,std::size_t) noexcept { GMPArenaFree(p); }
+	template <class U> bool operator==(const GamepadArenaAllocator<U> &) const noexcept { return true; }
+	template <class U> bool operator!=(const GamepadArenaAllocator<U> &) const noexcept { return false; }
+};
+
+struct GamepadSlotDeleter {  													// Ends a controller, frees its slot
+	void operator()(Gamepad *g) const noexcept;
+};
+typedef std::unique_ptr<Gamepad,GamepadSlotDeleter> GamepadPtr;
 
 class GamepadController {
 public:
@@ -27,5 +52,6 @@ public:
 	uint32_t readDigital(uint8_t index);
 
 private:
-	std::unordered_map<uint16_t, std::unique_ptr<Gamepad>> m_gamepads;
+	std::unordered_map<uint16_t,GamepadPtr,std::hash<uint16_t>,std::equal_to<uint16_t>,
+			GamepadArenaAllocator<std::pair<const uint16_t,GamepadPtr>>> m_gamepads;
 };

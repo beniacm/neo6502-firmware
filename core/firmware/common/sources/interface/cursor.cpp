@@ -24,7 +24,12 @@ static uint8_t currentImage[256];  												// RAM copies of the current curs
 static uint8_t currentHit[2];  													// core 1 (DVI) must not read flash.
 
 static void _CURCopyToRAM(void) {
-	memcpy(currentImage,cursor_data+currentCursor*256,sizeof(currentImage));
+	const uint8_t *packed = cursor_data+currentCursor*128;  					// 2 pixels a byte: colour 0 is
+	for (int i = 0;i < 128;i++) {  												// transparent, $FF
+		uint8_t hi = packed[i] >> 4,lo = packed[i] & 0x0F;
+		currentImage[2*i] = (hi == 0) ? 0xFF : hi;
+		currentImage[2*i+1] = (lo == 0) ? 0xFF : lo;
+	}
 	currentHit[0] = cursor_hitPoint[currentCursor*2];
 	currentHit[1] = cursor_hitPoint[currentCursor*2+1];
 }

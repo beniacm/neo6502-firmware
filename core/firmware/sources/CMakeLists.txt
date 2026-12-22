@@ -36,7 +36,7 @@ target_sources(firmware PRIVATE main.cpp
     hardware/hdmi/hdmi_sound.c hardware/hdmi/hda_lists.c hardware/hdmi/hda.c hardware/hdmi/hda_kernel.S
     hardware/usbdriver.cpp  hardware/timer.cpp  hardware/sound.cpp
     hardware/fileimplementation.cpp hardware/flashstore.cpp hardware/tick.cpp hardware/serial.cpp hardware/ports.cpp hardware/usbserial.cpp hardware/pclink.cpp
-    hardware/GamepadController.cpp ${PADSOURCES}
+    hardware/GamepadController.cpp ${PADSOURCES} hardware/cxxruntime.cpp
 
     #
     #       CPU type (pretty much permanently PIO now)

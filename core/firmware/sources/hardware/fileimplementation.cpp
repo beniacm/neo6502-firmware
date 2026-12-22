@@ -13,10 +13,8 @@
 #include "common.h"
 #include <inttypes.h>
 #include "ff.h"
-#include <memory>
-#include <functional>
 
-static constexpr int COPY_BUFFER_SIZE = 1024;
+static constexpr int COPY_BUFFER_SIZE = 512;  									// One sector
 
 static FIL fileHandles[FIO_NUM_FILES];
 
@@ -65,31 +63,16 @@ static uint8_t convertError(FRESULT result) {
 	}
 }
 
+//
+//		The two files of a copy, and its buffer: fixed, so a copy needs no heap. A file
+//		still open when the copy ends (as at an error) is closed.
+//
+static FIL copyFiles[2];
+static uint8_t copyBuffer[COPY_BUFFER_SIZE];
 namespace {
-	class FilObject {
-	public:
-		FilObject():
-			_fil(new (std::nothrow) FIL)
-		{}
-
-		~FilObject()
-		{
-			if (_fil) {
-				f_close(_fil);
-			}
-			delete _fil;
-		}
-
-		operator FIL* () const {
-			return _fil;
-		}
-
-		operator bool () const {
-			return _fil;
-		}
-
-	private:
-		FIL* _fil;
+	struct FilClose {
+		FIL *f;
+		~FilClose() { if (f->obj.fs) f_close(f); }
 	};
 }
 
@@ -99,10 +82,10 @@ namespace {
 //
 // ***************************************************************************************
 
-uint8_t FISRenameFile(const std::string& oldFilename, const std::string& newFilename) {
+uint8_t FISRenameFile(const char * oldFilename, const char * newFilename) {
 	STOInitialise();
-	// CONWriteString("FISRenameFile('%s', '%s') -> ", oldFilename.c_str(), newFilename.c_str());
-	FRESULT result = f_rename(oldFilename.c_str(), newFilename.c_str());
+	// CONWriteString("FISRenameFile('%s', '%s') -> ", oldFilename, newFilename);
+	FRESULT result = f_rename(oldFilename, newFilename);
 	// CONWriteString("%d\r", result);
 	return convertError(result);
 }
@@ -113,39 +96,30 @@ uint8_t FISRenameFile(const std::string& oldFilename, const std::string& newFile
 //
 // ***************************************************************************************
 
-uint8_t FISCopyFile(const std::string& oldFilename, const std::string& newFilename) {
+uint8_t FISCopyFile(const char * oldFilename, const char * newFilename) {
 	STOInitialise();
 
-	// Our stack is quite small and there's a lot of buffer here, so
-	// allocate them from the heap. The unique_ptr<> causes them to be
-	// cleaned up automatically when the function ends.
-	FilObject oldFile;
-	FilObject newFile;
-	std::unique_ptr<uint8_t[]> buffer(new (std::nothrow) uint8_t[COPY_BUFFER_SIZE]);
-	if (!oldFile || !newFile || !buffer) {
-		// Out of memory.
-		// CONWriteString("Out of memory\r");
-		return FIOERROR_UNKNOWN;
-	}
-
-	FRESULT result = f_open(&*oldFile, oldFilename.c_str(), FA_READ);
-	// CONWriteString("Opened '%s' for read -> %d\r", oldFilename.c_str(), result);
+	FIL *oldFile = &copyFiles[0],*newFile = &copyFiles[1];
+	FilClose closeOld = { oldFile },closeNew = { newFile };
+	oldFile->obj.fs = 0;newFile->obj.fs = 0;
+	FRESULT result = f_open(oldFile, oldFilename, FA_READ);
+	// CONWriteString("Opened '%s' for read -> %d\r", oldFilename, result);
 	if (result == FR_OK)
 	{
-		result = f_open(&*newFile, newFilename.c_str(), FA_WRITE|FA_CREATE_ALWAYS);
-		// CONWriteString("Opened '%s' for write -> %d\r", newFilename.c_str(), result);
+		result = f_open(newFile, newFilename, FA_WRITE|FA_CREATE_ALWAYS);
+		// CONWriteString("Opened '%s' for write -> %d\r", newFilename, result);
 		if (result == FR_OK)
 		{
 			for (;;) {
 				UINT bytesRead;
-				result = f_read(&*oldFile, buffer.get(), COPY_BUFFER_SIZE, &bytesRead);
+				result = f_read(oldFile, copyBuffer, COPY_BUFFER_SIZE, &bytesRead);
 				if (result != FR_OK)
 					break;
 				if (bytesRead == 0)
 					break;
 				
 				UINT bytesWritten;
-				result = f_write(&*newFile, buffer.get(), bytesRead, &bytesWritten);
+				result = f_write(newFile, copyBuffer, bytesRead, &bytesWritten);
 				if (result != FR_OK)
 					break;
 				if (bytesWritten != bytesRead) {
@@ -166,10 +140,10 @@ uint8_t FISCopyFile(const std::string& oldFilename, const std::string& newFilena
 //
 // ***************************************************************************************
 
-uint8_t FISDeleteFile(const std::string& filename) {
+uint8_t FISDeleteFile(const char * filename) {
 	STOInitialise();
-	// CONWriteString("FISDeleteFile('%s') ->", filename.c_str());
-	FRESULT result = f_unlink(filename.c_str());
+	// CONWriteString("FISDeleteFile('%s') ->", filename);
+	FRESULT result = f_unlink(filename);
 	// CONWriteString("%d\r", result);
 	return convertError(result);
 }
@@ -180,10 +154,10 @@ uint8_t FISDeleteFile(const std::string& filename) {
 //
 // ***************************************************************************************
 
-uint8_t FISCreateDirectory(const std::string& filename) {
+uint8_t FISCreateDirectory(const char * filename) {
 	STOInitialise();
-	// CONWriteString("FISCreateDirectory('%s') ->", filename.c_str());
-	FRESULT result = f_mkdir(filename.c_str());
+	// CONWriteString("FISCreateDirectory('%s') ->", filename);
+	FRESULT result = f_mkdir(filename);
 	// CONWriteString("%d\r", result);
 	return convertError(result);
 }
@@ -194,10 +168,10 @@ uint8_t FISCreateDirectory(const std::string& filename) {
 //
 // ***************************************************************************************
 
-uint8_t FISChangeDirectory(const std::string& filename) {
+uint8_t FISChangeDirectory(const char * filename) {
 	STOInitialise();
-	// CONWriteString("FISChangeDirectory('%s') ->", filename.c_str());
-	FRESULT result = f_chdir(filename.c_str());
+	// CONWriteString("FISChangeDirectory('%s') ->", filename);
+	FRESULT result = f_chdir(filename);
 	// CONWriteString("%d\r", result);
 	return convertError(result);
 }
@@ -218,11 +192,11 @@ uint8_t FISGetCurrentDirectory(char *target,int maxSize) {
 //
 // ***************************************************************************************
 
-uint8_t FISStatFile(const std::string& filename, uint32_t* length, uint8_t* attribs) {
+uint8_t FISStatFile(const char * filename, uint32_t* length, uint8_t* attribs) {
 	STOInitialise();
 
 	FILINFO fno;
-	FRESULT result = f_stat(filename.c_str(), &fno);
+	FRESULT result = f_stat(filename, &fno);
 
 	*length = fno.fsize;
 	*attribs = getAttributes(&fno);
@@ -236,7 +210,7 @@ uint8_t FISStatFile(const std::string& filename, uint32_t* length, uint8_t* attr
 //
 // ***************************************************************************************
 
-uint8_t FISSetFileAttributes(const std::string& filename, uint8_t attribs) {
+uint8_t FISSetFileAttributes(const char * filename, uint8_t attribs) {
 	#if FF_USE_CHMOD
 		STOInitialise();
 
@@ -250,7 +224,7 @@ uint8_t FISSetFileAttributes(const std::string& filename, uint8_t attribs) {
 		if (attribs & FIOATTR_SYSTEM)
 			fatattribs |= AM_SYS;
 		
-		FRESULT result = f_chmod(filename.c_str(), fatattribs, 0xff);
+		FRESULT result = f_chmod(filename, fatattribs, 0xff);
 
 		return convertError(result);
 	#else
@@ -266,18 +240,18 @@ uint8_t FISSetFileAttributes(const std::string& filename, uint8_t attribs) {
 
 static DIR readDir;
 
-uint8_t FISOpenDir(const std::string& filename) {
+uint8_t FISOpenDir(const char * filename) {
 	STOInitialise();
 
-	// CONWriteString("FISOpenDir('%s')\r", filename.c_str());
+	// CONWriteString("FISOpenDir('%s')\r", filename);
 	if (readDir.obj.fs)
 		f_closedir(&readDir);
 
-	FRESULT result = f_opendir(&readDir, filename.c_str());
+	FRESULT result = f_opendir(&readDir, filename);
 	return convertError(result);
 }
 
-uint8_t FISReadDir(std::string& filename, uint32_t* size, uint8_t* attribs) {
+uint8_t FISReadDir(char *filename, int maxSize, uint32_t* size, uint8_t* attribs) {
 	if (!readDir.obj.fs)
 		return 1;
 
@@ -285,7 +259,7 @@ uint8_t FISReadDir(std::string& filename, uint32_t* size, uint8_t* attribs) {
 	FILINFO fno;
 	FRESULT result = f_readdir(&readDir, &fno);
 	if ((result == FR_OK) && fno.fname[0]) {
-		filename = fno.fname;
+		snprintf(filename,maxSize,"%s",fno.fname);
 		*attribs = getAttributes(&fno);
 		*size = fno.fsize;
 		// CONWriteString("'%s'\r", fno.fname);
@@ -311,8 +285,8 @@ uint8_t FISCloseDir() {
 //
 // ***************************************************************************************
 
-uint8_t FISOpenFileHandle(uint8_t fileno, const std::string& filename, uint8_t mode) {
-	// CONWriteString("FISOpen(%d, '%s')\r", fileno, filename.c_str());
+uint8_t FISOpenFileHandle(uint8_t fileno, const char * filename, uint8_t mode) {
+	// CONWriteString("FISOpen(%d, '%s')\r", fileno, filename);
 	if (fileno >= FIO_NUM_FILES)
 		return 1;
 	FIL* f = &fileHandles[fileno];
@@ -331,7 +305,7 @@ uint8_t FISOpenFileHandle(uint8_t fileno, const std::string& filename, uint8_t m
 		return FIOERROR_INVALID_PARAMETER;
 
 	STOInitialise();
-	FRESULT result = f_open(f, filename.c_str(), modes[mode]);
+	FRESULT result = f_open(f, filename, modes[mode]);
 	return convertError(result);
 }
 

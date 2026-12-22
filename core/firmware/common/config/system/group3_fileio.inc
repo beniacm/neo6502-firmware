@@ -25,7 +25,7 @@ GROUP 3 File I/O
         Display the file listing of the present directory.
 
     FUNCTION 2 Load File
-        *DERROR = FIOReadFile(DSPGetStdString(DCOMMAND,4),DSPGetInt16(DCOMMAND,6),DCOMMAND);
+        *DERROR = FIOReadFile(DSPGetName(DCOMMAND,4),DSPGetInt16(DCOMMAND,6),DCOMMAND);
     DOCUMENTATION
         Load a file by name into memory. On input:
         
@@ -37,7 +37,7 @@ GROUP 3 File I/O
         
 
     FUNCTION 3 Store File
-        *DERROR = FIOWriteFile(DSPGetStdString(DCOMMAND,4),DSPGetInt16(DCOMMAND,6),DSPGetInt16(DCOMMAND,8));
+        *DERROR = FIOWriteFile(DSPGetName(DCOMMAND,4),DSPGetInt16(DCOMMAND,6),DSPGetInt16(DCOMMAND,8));
     DOCUMENTATION
         Saves data in memory to a file. On input:
         
@@ -50,7 +50,7 @@ GROUP 3 File I/O
         
 
     FUNCTION 4 File Open
-        *DERROR = FIOOpenFileHandle(DPARAMS[0],DSPGetStdString(DPARAMS,1),DPARAMS[3]);
+        *DERROR = FIOOpenFileHandle(DPARAMS[0],DSPGetName(DPARAMS,1),DPARAMS[3]);
     DOCUMENTATION
         Opens a file into a specific channel. On input:
     
@@ -167,7 +167,7 @@ GROUP 3 File I/O
 
     FUNCTION 12 File Rename
     {
-        *DERROR = FIORenameFile(DSPGetStdString(DPARAMS, 0), DSPGetStdString(DPARAMS, 2));
+        *DERROR = FIORenameFile(DSPGetName(DPARAMS, 0), DSPGetName(DPARAMS, 2));
     }
     DOCUMENTATION
         Renames a file. On input:
@@ -179,7 +179,7 @@ GROUP 3 File I/O
 
     FUNCTION 13 File Delete
     {
-        *DERROR = FIODeleteFile(DSPGetStdString(DPARAMS, 0));
+        *DERROR = FIODeleteFile(DSPGetName(DPARAMS, 0));
     }
     DOCUMENTATION
         Deletes a file or directory. On input:
@@ -191,7 +191,7 @@ GROUP 3 File I/O
 
     FUNCTION 14 Create Directory
     {
-        *DERROR = FIOCreateDirectory(DSPGetStdString(DPARAMS, 0));
+        *DERROR = FIOCreateDirectory(DSPGetName(DPARAMS, 0));
     }
     DOCUMENTATION
         Creates a new directory. On input:
@@ -200,7 +200,7 @@ GROUP 3 File I/O
 
     FUNCTION 15 Change Directory
         {
-        *DERROR = FIOChangeDirectory(DSPGetStdString(DPARAMS, 0));
+        *DERROR = FIOChangeDirectory(DSPGetName(DPARAMS, 0));
         }
     DOCUMENTATION
         Changes the current working directory. On input:
@@ -211,7 +211,7 @@ GROUP 3 File I/O
     {
         uint32_t length;
         uint8_t type;
-        *DERROR = FIOStatFile(DSPGetStdString(DPARAMS, 0), &length, &type);
+        *DERROR = FIOStatFile(DSPGetName(DPARAMS, 0), &length, &type);
         DSPSetInt32(DPARAMS, 0, length);
         DPARAMS[4] = type;
     }
@@ -230,7 +230,7 @@ GROUP 3 File I/O
 
     FUNCTION 17 Open Directory
     {
-        *DERROR = FIOOpenDir(DSPGetStdString(DPARAMS, 0));
+        *DERROR = FIOOpenDir(DSPGetName(DPARAMS, 0));
     }
     DOCUMENTATION
         Opens a directory for enumeration. On input:
@@ -241,11 +241,12 @@ GROUP 3 File I/O
 
     FUNCTION 18 Read Directory
         {
-            std::string filename;
+            char *filename = DSPNameBuffer();
             uint32_t size;
             uint8_t attribs;
-            *DERROR = FIOReadDir(filename, &size, &attribs);
-            DSPSetStdString(DPARAMS, 0, filename);
+            *DERROR = FIOReadDir(filename, DSP_NAME_SIZE, &size, &attribs);
+            if (*DERROR != 0) filename[0] = '\0';
+            DSPSetName(DPARAMS, 0, filename);
             DSPSetInt32(DPARAMS, 2, size);
             DPARAMS[6] = attribs;
         }
@@ -269,7 +270,7 @@ GROUP 3 File I/O
         Closes any directory opened previously by Function 3,17 "Open Directory".
 
     FUNCTION 20 Copy File
-        *DERROR = FIOCopyFile(DSPGetStdString(DPARAMS, 0), DSPGetStdString(DPARAMS, 2));
+        *DERROR = FIOCopyFile(DSPGetName(DPARAMS, 0), DSPGetName(DPARAMS, 2));
     DOCUMENTATION
         Copies a file. On input:
         
@@ -279,7 +280,7 @@ GROUP 3 File I/O
         Only single files may be copied, not directories.
 
     FUNCTION 21 Set file attributes
-        *DERROR = FIOSetFileAttributes(DSPGetStdString(DPARAMS, 0), DPARAMS[2]);
+        *DERROR = FIOSetFileAttributes(DSPGetName(DPARAMS, 0), DPARAMS[2]);
     DOCUMENTATION
         Sets the attributes for a file. On input:
         

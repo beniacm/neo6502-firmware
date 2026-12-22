@@ -130,17 +130,33 @@ char *DSPGetString(uint8_t *command,uint8_t paramOffset) {
 	return szBuffer;
 }
 
-std::string DSPGetStdString(uint8_t *command,uint8_t paramOffset) {
-	uint16_t addr = command[paramOffset]+(command[paramOffset+1]<<8);
-	uint8_t *mem = cpuMemory+addr;  											// From here.
-	return std::string((char*)mem+1, DSPClampSize(addr+1,*mem));
+//
+//		File names: a length-prefixed string in 6502 memory made ASCIIZ, in one of two
+//		buffers used in turn (a call takes two names at most: rename, copy).
+//
+static char nameBuffer[2][DSP_NAME_SIZE];
+static int nameNext = 0;
+
+char *DSPNameBuffer(void) {
+	nameNext ^= 1;
+	return nameBuffer[nameNext];
 }
 
-void DSPSetStdString(uint8_t *command, uint8_t paramOffset, const std::string& value) {
+const char *DSPGetName(uint8_t *command,uint8_t paramOffset) {
 	uint16_t addr = command[paramOffset]+(command[paramOffset+1]<<8);
 	uint8_t *mem = cpuMemory+addr;  											// From here.
-	*mem = std::min((size_t)*mem, std::min(value.size(), (size_t)DSPClampSize(addr+1,255)));
-	memcpy(mem+1, value.data(), *mem);
+	uint16_t length = DSPClampSize(addr+1,*mem);  								// (at most 255)
+	char *name = DSPNameBuffer();
+	memcpy(name,mem+1,length);
+	name[length] = '\0';
+	return name;
+}
+
+void DSPSetName(uint8_t *command, uint8_t paramOffset, const char *value) {
+	uint16_t addr = command[paramOffset]+(command[paramOffset+1]<<8);
+	uint8_t *mem = cpuMemory+addr;  											// From here.
+	*mem = std::min((size_t)*mem, std::min(strlen(value), (size_t)DSPClampSize(addr+1,255)));
+	memcpy(mem+1, value, *mem);
 }
 
 uint16_t DSPGetInt16(uint8_t *command,uint8_t paramOffset) {

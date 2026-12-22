@@ -1,0 +1,21 @@
+'
+'	File names through the API: save, copy, rename, delete, a directory, cat with and
+'	without a filter, names short and long (more than 15 characters).
+'
+cls
+save "fio1.bas"
+mos "copy fio1.bas fio2.bas"
+mos "copy fio2.bas a_rather_long_file_name_for_the_test.bas"
+mos "ren fio2.bas fio3.bas"
+mos "md subdirectory_with_a_long_name"
+mos "del fio1.bas"
+mos "copy fio3.bas subdirectory_with_a_long_name/inside.bas"
+cat
+print "--- filter fio"
+cat "fio"
+print "--- in the directory"
+mos "cd subdirectory_with_a_long_name"
+cat
+mos "cd .."
+print "--- done"
+repeat:until 0
