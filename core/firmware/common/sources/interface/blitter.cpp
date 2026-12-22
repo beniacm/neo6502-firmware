@@ -31,6 +31,10 @@ static bool _BLTGetRegion(uint8_t page,uint16_t address,uint8_t **base,int32_t *
 		case 0x81:
 			*base = graphicsMemory;*offset = ((page - 0x80) << 16) | address;*size = 320*240;
 			break;
+		case 0x82:  																// The whole unified store: new
+		case 0x83:  																// pages, so that 80,81 keep the
+			*base = graphicsMemory;*offset = ((page - 0x82) << 16) | address;*size = STORE_SIZE;
+			break;  																// bounds they always had
 		case 0x90: 																	// Graphic storage RAM
 			*base = gfxObjectMemory;*offset = address;*size = GFX_MEMORY_SIZE;
 			break;

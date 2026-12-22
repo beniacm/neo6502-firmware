@@ -29,7 +29,7 @@ GROUP 12 Blitter
     DOCUMENTATION
         Copy Parameters:6,7 bytes of internal memory from Parameter:0:Parameters:1,2 to Parameter:3:Parameters:4,5. Sets error flag if the transfer is not
         possible (e.g. illegal write addresses). The upper 8 bits of the address are : 6502 RAM (00) VideoRAM (80,81) Graphics RAM(90)
-        and the flash store (A0 up, read only, see function 5)
+        the whole store (82,83: store address 0 up, see function 7) and the flash store (A0 up, read only, see function 5)
 
         
     FUNCTION 3 Complex Blit Copy
@@ -129,7 +129,8 @@ GROUP 12 Blitter
     DOCUMENTATION
         The store is one block of memory, 128k (store addresses 0 to 1FFFF) unless the firmware was built with less (function 10
         says), holding the video RAM (0..12BFF, pages 80,81), the graphics objects (12C00..1ABFF, page 90) and after them the rest
-        (21504 bytes at 128k, from 1AC00), which only functions 7 to 10 reach. This function copies
+        (21504 bytes at 128k, from 1AC00), which only functions 7 to 10 and the blitter's pages 82,83 (the whole store from 0)
+        reach. This function copies
         Parameters:5,6 bytes of 6502 memory from Parameters:0,1 to the store at Parameters:2,3,4. Sets the error flag, and changes
         nothing, if either range does not fit in its memory or the 6502 range meets the control block.
 
@@ -154,7 +155,7 @@ GROUP 12 Blitter
     DOCUMENTATION
         Returns a range of the store, from Parameters:0..3 up to (not including) Parameters:4..7, chosen by Parameter:0.
         0: the whole store. 1: what is free now, after the graphics objects of the loaded .gfx graphics (as their header says).
-        2: what is always free, the part only functions 7 to 10 reach. 3: the video RAM from 0 that the display does not use in
+        2: what is always free, the part after the graphics objects (functions 7 to 10, blitter pages 82,83). 3: the video RAM from 0 that the display does not use in
         the mode it is in now (none for the 320x240 screen, the part below the tables in modes 7 and 8, all in mode 9); what a
         program keeps there itself is not counted. Sets the error flag for any other number.
 

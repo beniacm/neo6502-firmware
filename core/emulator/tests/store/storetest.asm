@@ -49,6 +49,27 @@ xfer    .macro func,cpu,store,len
         #api 12,\func
         .endm
 
+; blit pagefrom,from,pageto,to,len: blitter function 2
+blit    .macro pf,af,pt,at,len
+        lda #\pf
+        sta PAR+0
+        lda #<\af
+        sta PAR+1
+        lda #>\af
+        sta PAR+2
+        lda #\pt
+        sta PAR+3
+        lda #<\at
+        sta PAR+4
+        lda #>\at
+        sta PAR+5
+        lda #<\len
+        sta PAR+6
+        lda #>\len
+        sta PAR+7
+        #api 12,2
+        .endm
+
 ; fill addr,len,seed,step
 fill    .macro addr,len,sd,st
         lda #<\addr
@@ -316,6 +337,29 @@ start   sei
         #api 5,68
         lda #3
         jsr getrange
+
+; ---- 8. blitter pages $82,$83: the whole store from 0; $80,$81 keep their bounds
+        #fill $3000,16,$55,3
+        #blit $00,$3000,$83,$abf0,16    ; to store $1ABF0
+        jsr okerr           ; check 37
+        #xfer 8,$7000,$1ABF0,16
+        #ispat $7000,16,$55,3
+        jsr okz             ; check 38: the store has it
+        #fill $3000,16,$66,5
+        #xfer 7,$3000,$00100,16
+        #blit $82,$0100,$00,$7200,16    ; from store $100 (video RAM)
+        #ispat $7200,16,$66,5
+        jsr okz             ; check 39
+        #blit $81,$2c00,$00,$7100,1     ; video RAM ends at $12C00 on page $81, as before
+        jsr failerr         ; check 40
+        #blit $83,$ffff,$00,$7100,2     ; past the end of the store
+        jsr failerr         ; check 41
+        #fill $3000,32,$77,7
+        #blit $00,$3000,$82,$fff0,32    ; across $82:$FFFF into page $83 (store $FFF0..$1000F)
+        jsr okerr           ; check 42
+        #xfer 8,$7000,$0FFF0,32
+        #ispat $7000,32,$77,7
+        jsr okz             ; check 43
 
 ; ---- done: save the log and reset
         lda #<fname
