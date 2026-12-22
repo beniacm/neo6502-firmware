@@ -127,8 +127,9 @@ GROUP 12 Blitter
     FUNCTION 7 Store Write
         *DERROR = STRTransfer(STORE_WRITE,DSPGetInt16(DPARAMS,0),DPARAMS[2] | (DPARAMS[3] << 8) | (DPARAMS[4] << 16),DSPGetInt16(DPARAMS,5));
     DOCUMENTATION
-        The store is one block of 128k (store addresses 0 to 1FFFF) holding the video RAM (0..12BFF, pages 80,81), the graphics
-        objects (12C00..1ABFF, page 90) and 21504 bytes (1AC00..1FFFF) that only functions 7 to 10 reach. This function copies
+        The store is one block of memory, 128k (store addresses 0 to 1FFFF) unless the firmware was built with less (function 10
+        says), holding the video RAM (0..12BFF, pages 80,81), the graphics objects (12C00..1ABFF, page 90) and after them the rest
+        (21504 bytes at 128k, from 1AC00), which only functions 7 to 10 reach. This function copies
         Parameters:5,6 bytes of 6502 memory from Parameters:0,1 to the store at Parameters:2,3,4. Sets the error flag, and changes
         nothing, if either range does not fit in its memory or the 6502 range meets the control block.
 

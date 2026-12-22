@@ -18,6 +18,8 @@
 
 #include "common.h"
 
+static_assert(STORE_SIZE >= STORE_FREE_START && STORE_SIZE % 4 == 0,"the store holds the video RAM and graphics objects");
+
 #define CONTROL_BLOCK_SIZE  (12)                                                // Command, function, error, status,
                                                                                 // parameters 0..7
 

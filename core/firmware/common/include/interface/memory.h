@@ -24,7 +24,9 @@
 //
 #define VIDEO_MEMORY_SIZE 	(320*240) 										// = MAXGRAPHICSMEMORY
 #define GFX_MEMORY_OFFSET 	VIDEO_MEMORY_SIZE  								// Where the graphics objects start
-#define STORE_SIZE 			0x20000  										// The whole block
+#ifndef STORE_SIZE
+#define STORE_SIZE 			0x20000  										// The whole block (a build may set
+#endif  																		// less: the RP2040 is short of RAM)
 #define STORE_FREE_START 	(GFX_MEMORY_OFFSET + GFX_MEMORY_SIZE) 			// Reached by nothing else
 
 #define DEFAULT_PORT 0xFF00

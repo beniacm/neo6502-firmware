@@ -42,6 +42,11 @@ pico_sdk_init()
 
 add_compile_options(-Wall -Werror -O2)
 
+# The unified store's size (interface/memory.h): cmake -DNEO_STORE_SIZE=0x1CC00 for less than 128k.
+if(DEFINED NEO_STORE_SIZE)
+    add_compile_definitions(STORE_SIZE=${NEO_STORE_SIZE})
+endif()
+
 # To change the default serial config for all apps, pass e.g.
 #   cmake -DDVI_DEFAULT_SERIAL_CONFIG=pimoroni_demo_hdmi_cfg ..
 # then rebuild. This is applied via target_compile_definitions on each app
