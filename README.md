@@ -69,7 +69,7 @@ takes is why the UART buffer is smaller. Other images:
 |---|---|---|
 | (none) | USB sticks, the default | this configuration ran there with `-DNEO_BOOT_TRACE=ON` (72 restarts, above) |
 | `-DNEO_BOOT_TRACE=ON` | the same, with marks on the screen as USB starts; the image the board runs | board |
-| `-DSTORAGE_TYPE=SDCARD` | SD card storage instead of USB sticks, with a 122 KB store (0x1E800, chosen by the build): the SD card driver takes RAM, and with 128 KB it is 5,660 bytes short (asking for more than 122 KB stops at configure time). Programs can ask for the size (blitter function 10, system function 14) | builds; not run on a board |
+| `-DSTORAGE_TYPE=SDCARD` | SD card storage instead of USB sticks, with a 122 KB store (0x1E800, chosen by the build): the SD card driver takes RAM, and with 128 KB it is 5,660 bytes short (asking for more than 122 KB stops at configure time). Programs can ask for the size (blitter function 10, system function 14) | builds; not run on a board, and not maintained here: the fork is made for the Neo6502kbd, which has no SD card |
 | `-DNEO_HOST_IRQ_FLASH=ON -DNEO_UART_RX=2048` | host interrupt code in flash, 2 KB UART buffer (the default before) | the board builds before the last two had the host interrupt code in flash; this version of it has not run on a board |
 
 - `make firmware` and `make release` build both images (`firmware_usb.uf2`, 128 KB store, and
