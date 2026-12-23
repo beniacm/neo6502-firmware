@@ -142,15 +142,22 @@ GROUP 1 System
         Parameters:6,7. 25: SOFs kept from TinyUSB's switching of its shared endpoint, as 16 bit counts: while a
         set-up was going out (Parameters:0,1), with other events in the same interrupt (2,3), with a transfer that
         started since the last SOF (4,5), and SOFs let through (6,7). 26..29: r0..r7, two a part, where the last
-        restart's hard fault or hang was (0 for other causes). The emulator gives 0 for what it does not have. Sets
-        the error flag for any other number.
+        restart's hard fault or hang was (0 for other causes). 30, 31: the fault injection (function 15): 30 the armed
+        one (kind, argument, starts and tries left; kind 0: none) in Parameters:0..3, the last that fired (kind,
+        argument, the low byte of the start count it fired in) in Parameters:4..6 and this start's count in Parameter:7;
+        31 what came of it in Parameters:0..3 (kinds 1, 2, 4: the transfer's tries, its result (0 good), the stick
+        recoveries that worked so far, then for 1 the recoveries that failed, for 2 1 if the stick was left out, for 4
+        the data sequence errors; kind 3: how the start ended (as in the history), the hub ports switched off, the USB
+        devices before and while they were off) and the mark when it fired in Parameters:4..7. The emulator gives 0 for
+        what it does not have. Sets the error flag for any other number.
 
     FUNCTION 15 Start Switches
         *DERROR = BLDStartSwitches(DPARAMS) ? 0 : 1;
     DOCUMENTATION
         Switches for the following starts, to find out why USB does not come up after a restart. They are kept through
         restarts and cleared when the power goes. Parameter:0 0 reads them, 1 sets them from Parameters:4..7, 2 clears the
-        history of starts (function 14 parts 8..23). They come back in Parameters:0..3, with 1 in Parameter:4. Bits: 0 no
+        history of starts (function 14 parts 8..23), 3 arms a fault injection (below). They come back in Parameters:0..3,
+        with 1 in Parameter:4 and the armed injection's kind in Parameter:5. Bits: 0 no
         PC link try at start, 1 USB sticks mounted inside the USB callback, 2 no recovery when USB stays silent after a
         restart, 3 no reset of the USB port before the host starts, 4 the start not watched (no restart when it hangs),
         5 a system reset (function 7) leaves the files as they are (does not close them first), 6 a USB data sequence
@@ -160,7 +167,17 @@ GROUP 1 System
         19 the USB controller resets the port too when it finds a device, 20..23 a wait after the port reset in 100 ms,
         24 no hub port power cycle in the recovery, 25 a system reset does not ask the sticks to write their caches,
         26 the port reset's length in 100 ms steps, 27 a restart of the firmware's own does not hold the port in reset
-        until the host starts again, 28 TinyUSB's switching of its shared endpoint at a SOF as it is (unguarded).
-        Sets the error
-        flag if the firmware has none (the emulator).
+        until the host starts again, 28 TinyUSB's switching of its shared endpoint at a SOF as it is (unguarded), 29 an
+        armed fault injection may fire.
+        A fault injection makes a recovery path run, to test it: Parameter:1 its kind (0 none), Parameter:2 its argument,
+        Parameters:4..7 $49 $4E $4A $21 ("INJ!", otherwise the error flag is set and nothing is armed). It fires once,
+        only with bit 29 set, and is dropped if it has not fired in the 2 starts after this one; the power going clears
+        it. 1: the next USB stick transfer fails once (it is recovered: the USB host again, the stick back, the transfer
+        made again). 2: the next stick transfer and its repeats get no answer (the time limit, the recoveries, then the
+        stick is left out until a restart or it is plugged in again). 3: after the next restart the stick seems not to
+        answer for the first 1..3 tries (argument): the recovery steps after a restart (the USB host again, the hub's
+        ports off and on, a board restart). 4: a packet of the next stick transfer is lost as by a data sequence error.
+        5: the next API call does not come back (the 30 s watch restarts the board). 6, 7: a hard fault (r0..r7 $494E4A30
+        to $494E4A37) or a panic at the start's stage given as argument (function 14 part 3's stage byte). What fired and
+        what came of it: function 14 parts 30, 31. Sets the error flag if the firmware has none (the emulator).
         

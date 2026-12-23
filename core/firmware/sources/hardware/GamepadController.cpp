@@ -67,7 +67,8 @@ template <class A,class... R> struct _maxSize { static constexpr std::size_t v =
 template <class A> struct _maxSize<A> { static constexpr std::size_t v = sizeof(A); };
 #define GMP_SLOT_SIZE (_maxSize<Gamepad00790006,Gamepad0079181C,Gamepad007918D2,Gamepad04284001,Gamepad054C0CDA, \
 							Gamepad054C09CC,Gamepad05832060,Gamepad07382217,Gamepad081FE401,Gamepad1c590026>::v)
-static uint32_t slots[GMP_SLOTS][(GMP_SLOT_SIZE+3)/4];
+static uint32_t __attribute__((section(".scratch_x.gmpslots")))                   // (in the room below core 1's
+                slots[GMP_SLOTS][(GMP_SLOT_SIZE+3)/4];                          // stack: RAM for the heap)
 static bool slotUsed[GMP_SLOTS];
 
 template <class T> static GamepadPtr _make(void) {

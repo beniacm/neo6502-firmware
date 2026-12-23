@@ -36,6 +36,7 @@ has not been made to happen yet.
 | What | Where it is described | Status |
 |---|---|---|
 | **Self-healing start** (`NEO_SELFHEAL`, on): the start is watched (watchdog and a timer alarm); one that dies (hard fault, panic) or hangs restarts the board, more slowly after 3 failed starts in a row, and the next start shows the cause, the stage and USB device reached, pc, lr and r0..r7 under its boot line; the last 8 starts are kept as a history (system function 14) | `core/firmware/sources/hardware/rescue.cpp` | board: it brought the board back from hard faults and a panic in USB start-ups by itself |
+| **Fault injection** (system function 15, Parameter:0 3): makes each recovery path below run once on purpose (a stick transfer that fails, one that gets no answer, a stick that seems silent after a restart for 1-3 tries, a data sequence error, an API call that never returns, a hard fault or panic at a chosen stage of the start), only with a magic value and start switch 29, gone at power off; `devtools/boardtest.py` runs them over the WiFi remote | `config/system/group1_system.inc`, [devtools/README.md](devtools/README.md) | built; not yet run on the board |
 | **Start switches** (system function 15): kept through restarts, cleared at power off, each turns one of the measures below off (or on) for the following starts, to find out which one matters | `config/system/group1_system.inc` | board |
 | **API-call watch**: after the start, an API call that does not come back within 30 s without polling anything restarts the board (cause "hang", the call in the mark) | `rescue.cpp` | untested (it has never fired) |
 | **USB stick transfers end**: a transfer that has no answer in 3 s is given up and the stick left out until it is plugged in again (before, the firmware waited for ever); a transfer is good only if every stage and the status block are | `sources/hardware/storage/usb_storage.cpp` | board (the time limit has not had to fire there) |
@@ -74,9 +75,12 @@ takes is why the UART buffer is smaller. Other images:
 
 - `make firmware` and `make release` build both images (`firmware_usb.uf2`, 128 KB store, and
   `firmware_sd.uf2`, 122 KB store) with these defaults.
-- The RAM is nearly all used: the linker leaves 56 bytes (default) or 24 bytes (flash variant) more than
-  the 12,032 bytes the firmware needs for its heap; on the board 352 bytes are left after start
-  (default).
+- The RAM is nearly all used: the linker leaves 540 bytes (both variants) more than the 12,032 bytes the
+  firmware needs for its heap. 549 bytes of that came from putting the gamepad slots and a 256 byte
+  table of mode 8 into the room below the two cores' stacks (the stacks keep their size; what is left
+  below them is 20 and 36 bytes) and from the keyboard's key state in bytes; the fault injection takes
+  65 of them. Before that the linker left 56 bytes, and the board had 352 bytes of heap left after
+  start; the new figure has not been read on the board yet.
 - The UART (UEXT) receive buffer is 512 bytes instead of 2,048 (as before the fork): about 44 ms of
   input at 115,200 baud before bytes are lost. The WiFi bridge is not on the UART (it is a USB serial
   adapter, whose buffer is still 2,048 bytes).

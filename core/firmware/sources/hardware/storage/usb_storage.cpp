@@ -56,6 +56,7 @@ void STOInitialise(void) {
 
 static bool pcl_disk = false;                                                   // The PC link's disk is drive 0
 static void _STOWait(uint32_t ms);
+static bool _STOMounted(void);
 
 void STOSynchronise(void) {
     if (PCLIsActive()) {                                                        // Storage from the PC
@@ -78,12 +79,20 @@ void STOSynchronise(void) {
     RESCUEMark(RS_STORE_WAIT);
     uint8_t expect = RESCUEUSBExpected();                                       // After a restart that had a
     _STOWait(expect ? 5000 : 3000);                                             // stick (bit 0) or a device
-    while (expect != 0 &&                                                       // (bit 1): if none comes, the
-           !((expect & 1) ? msc_inquiry_complete : RESCUEDevices() > 0)) {      // ladder (rescue.cpp)
-        if (!RESCUELadder()) break;
-        _STOWait(5000);
+    while (expect != 0) {                                                       // (bit 1): if none comes, the
+        bool silent = RESCUEInjectSilent();                                     // ladder (rescue.cpp). (A fault
+        if (!silent && ((expect & 1) ? msc_inquiry_complete : RESCUEDevices() > 0)) break;   // injection:
+        if (!RESCUELadder()) break;                                             // the stick seems silent;
+        if (silent) msc_inquiry_complete = _STOMounted();                       // still there after the step,
+        _STOWait(5000);                                                         // or found again)
     }
     RESCUEUSBDone(msc_inquiry_complete,false);
+}
+
+static bool _STOMounted(void) {                                                 // A stick mounted now
+    for (int vol = 0;vol < FF_VOLUMES;vol++)
+        if (msc_volume_dev_addr[vol] != 0 && tuh_msc_mounted(msc_volume_dev_addr[vol])) return true;
+    return false;
 }
 
 static void _STOWait(uint32_t ms) {                                             // 2000 polls (more for a
@@ -262,12 +271,18 @@ extern "C" bool __wrap_msch_xfer_cb(uint8_t dev_addr,uint8_t ep_addr,xfer_result
     return __real_msch_xfer_cb(dev_addr,ep_addr,event,xferred_bytes);
 }
 
-static uint8_t wait_for_disk_io(BYTE pdrv) {
-    uint8_t dev_addr = msc_volume_dev_addr[pdrv];
+static uint8_t wait_for_disk_io(BYTE pdrv,bool silent) {                        // (silent: a fault injection,
+    uint8_t dev_addr = msc_volume_dev_addr[pdrv];                               // its answer is not seen)
     uint32_t bit = dev_addr < 32 ? 1u << dev_addr : 0;
 #if NEO_STICK_TIMEOUT > 0
     uint64_t until = time_us_64() + (uint64_t)NEO_STICK_TIMEOUT * 1000;
     bool stageFailed = false;
+    if (silent) {
+        while (time_us_64() < until) { tuh_task();RESCUEPoll(); }
+        return XR_TIMEOUT;
+    }
+#else
+    (void)silent;
 #endif
     while (msc_volume_busy[pdrv] && tuh_msc_mounted(dev_addr)) {                // Give up if unplugged.
         tuh_task();
@@ -337,8 +352,9 @@ static bool _STORecover(BYTE pdrv) {                                            
     return ok;
 }
 
-static DRESULT _STOTransfer(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count, bool write) {
+static DRESULT _STOTries(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count, bool write, uint8_t inj, uint8_t *made) {
     for (int tries = 0;;tries++) {
+        *made = tries + 1;
         if (msc_volume_dead[pdrv]) return RES_NOTRDY;
         uint8_t const dev_addr = msc_volume_dev_addr[pdrv];
         if (dev_addr == 0) return RES_NOTRDY;
@@ -347,8 +363,9 @@ static DRESULT _STOTransfer(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count, boo
         msc_volume_busy[pdrv] = true;msc_volume_result[pdrv] = XR_TRANSPORT;
         bool submitted = write ? tuh_msc_write10(dev_addr, lun, buff, sector, (uint16_t)count, disk_io_complete, pdrv)
                                : tuh_msc_read10(dev_addr, lun, buff, sector, (uint16_t)count, disk_io_complete, pdrv);
-        uint8_t r = submitted ? wait_for_disk_io(pdrv) : XR_TRANSPORT;
+        uint8_t r = submitted ? wait_for_disk_io(pdrv,inj == INJ_STICK_SILENT) : XR_TRANSPORT;
         if (!submitted) msc_volume_busy[pdrv] = false;
+        if (inj == INJ_STICK_FAIL && tries == 0) r = XR_TRANSPORT;              // (a fault injection)
         if (r == XR_GOOD) return RES_OK;
         if (r == XR_DEVICE || msc_volume_dev_addr[pdrv] == 0) return RES_ERROR; // (refused; unplugged)
         if (tries < 2 && _STORecover(pdrv)) continue;
@@ -360,6 +377,14 @@ static DRESULT _STOTransfer(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count, boo
         }
         return RES_ERROR;
     }
+}
+
+static DRESULT _STOTransfer(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count, bool write) {
+    uint8_t a = msc_volume_dev_addr[pdrv],made = 0;
+    uint8_t inj = (a != 0 && !msc_volume_dead[pdrv]) ? RESCUEInjectStick(a) : 0;   // (a fault injection
+    DRESULT r = _STOTries(pdrv,buff,sector,count,write,inj,&made);              // fires on it: rescue.cpp)
+    if (inj != 0) RESCUEInjectDone(made,(uint8_t)r,msc_volume_dead[pdrv]);
+    return r;
 }
 
 //

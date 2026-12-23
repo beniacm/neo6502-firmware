@@ -147,7 +147,8 @@ static_assert(LAY_LINE >= 81 * 4,"mode 8's kernel works in mode 9's line");
 static volatile uint8_t layerState = 0;                                         // 1: mode 7, 8 or 9 is drawn, 2: it was
 static uint8_t coreMode = 0;                                                    // Which of them (core 1's)
 
-static uint8_t  hrReverse[256];                                                 // Bit order reversed
+static uint8_t  __attribute__((section(".scratch_y.hrreverse")))                // Bit order reversed (in the
+                hrReverse[256];                                                 // room below core 0's stack)
 static int      hrCursorCol = -1,hrCursorRow = -1;                              // Console cursor cell
 static uint16_t hrRegisters = 0;                                                // Register block, 0 = 320 mode
 

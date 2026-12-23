@@ -114,11 +114,20 @@ typedef struct {
 #define K_RESTARTS  2                                                           // The ladder's board restarts
 #define K_PARKED    0x0001                                                      // flags: the port held in reset
 
+typedef struct {                                                                // A fault injection (rescue.h)
+    uint32_t magic;                                                             // INJ_MAGIC: armed
+    uint8_t kind,arg,starts,count;                                              // starts left, tries left (3)
+    uint8_t firedKind,firedArg,firedStart,spare;                                // the last that fired, the start
+    uint8_t res[4];                                                             // (low byte) it fired in, what
+    uint32_t mark;                                                              // came of it, the mark then
+} INJ;
+
 typedef struct {
     uint32_t magic,switches;
     uint8_t expect,restarts,next,count;                                         // expect: bit 0 a stick was
     uint16_t starts,flags;                                                      // mounted, bit 1 a device
     HIST hist[K_HIST];
+    INJ inj;
     uint32_t check;
 } KEEP;
 static KEEP __uninitialized_ram(keep);
@@ -148,6 +157,9 @@ static int alarmNum = -1;
 static uint32_t started,handover;
 static uint8_t kernelStage = 0;                                                 // 1: BASIC loaded, 2: in 3,2
 static uint8_t drivers[CFG_TUH_DEVICE_MAX+CFG_TUH_HUB+1];                        // Drivers opened, by address
+static uint8_t injStage = 0;                                                    // INJ_FAULT, INJ_PANIC: its stage
+static volatile uint8_t injSeqAddr = 0;                                         // INJ_SEQ: the stick, for the
+                                                                                // host interrupt
 
 extern "C" {
 uint32_t __uninitialized_ram(healRegs)[8];                                      // r0..r7: lay_kernel.S (fault),
@@ -191,6 +203,19 @@ static void _KEEPPush(const HIST *h) {                                          
     keep.hist[keep.next] = *h;
     keep.next = (keep.next + 1) % K_HIST;
     if (keep.count < K_HIST) keep.count++;
+    _KEEPSave();
+}
+
+static bool _INJArmed(uint8_t kind) {                                          // Armed, and allowed to fire
+    return keep.inj.magic == INJ_MAGIC && keep.inj.kind == kind && (keep.switches & SW_INJECT);
+}
+
+static void _INJFired(bool last) {                                              // It fires: noted (parts 30,
+    keep.inj.firedKind = keep.inj.kind;keep.inj.firedArg = keep.inj.arg;      // 31); once (INJ_SILENT: its
+    keep.inj.firedStart = (uint8_t)keep.starts;                                 // last try)
+    for (int i = 0;i < 4;i++) keep.inj.res[i] = 0;
+    keep.inj.mark = watchdog_hw->scratch[2];
+    if (last) keep.inj.magic = 0;
     _KEEPSave();
 }
 
@@ -343,6 +368,14 @@ static void __attribute__((constructor(101))) _RESCUEStart(void) {
     }
     keep.starts++;
     expectAtStart = keep.expect;
+    if (keep.inj.magic == INJ_MAGIC) {                                          // An injection lasts 2 restarts
+        if (keep.inj.starts == 0) keep.inj.magic = 0;                           // at most
+        else {
+            keep.inj.starts--;
+            if ((keep.switches & SW_INJECT) && (keep.inj.kind == INJ_FAULT || keep.inj.kind == INJ_PANIC))
+                injStage = keep.inj.arg;
+        }
+    }
     now.time = 0xFFFF;
     _KEEPSave();
     if ((s0 & S_MASK) != S_MAGIC) {
@@ -396,14 +429,18 @@ static void __attribute__((constructor(101))) _RESCUEStart(void) {
 //
 // ***************************************************************************************
 
+static void _INJStage(int stage);
+
 void RESCUEMark(int stage) {
     watchdog_hw->scratch[2] = (uint32_t)stage << 24;
+    if (injStage != 0 && stage == injStage) _INJStage(stage);
 }
 
 void RESCUEMarkDev(int stage,uint8_t addr,uint16_t info) {
     watchdog_hw->scratch[2] = ((uint32_t)stage << 24) | ((uint32_t)addr << 16) | info;
     uint16_t vid,pid;
     if (addr != 0 && tuh_vid_pid_get(addr,&vid,&pid)) healRam.vidpid = ((uint32_t)vid << 16) | pid;
+    if (injStage != 0 && stage == injStage) _INJStage(stage);
 }
 
 void RESCUEPoll(void) {
@@ -432,6 +469,11 @@ void _RESCUECommand(uint8_t group,uint8_t function,bool done,uint8_t error) {   
         watchdog_hw->scratch[2] = ((uint32_t)RS_API << 24) | (group << 8) | function;   // 30 s, and polls
         timer_hw->alarm[alarmNum] = timer_hw->timerawl + API_US;                // nothing meanwhile, is a hang
         inApi = true;                                                           // (cause 3, "running")
+        if (keep.inj.magic == INJ_MAGIC && keep.inj.kind == INJ_API_HANG && (keep.switches & SW_INJECT) &&
+            !(group == 1 && function == 15)) {                                  // (not the call that armed it)
+            _INJFired(true);
+            while (true) __asm volatile ("nop");                                // the watch must end it
+        }
     } else {
         inApi = false;
         timer_hw->armed = 1u << alarmNum;
@@ -493,6 +535,8 @@ void RESCUEReport(void) {
         watchdog_hw->scratch[0] &= ~S_RECORD;
     }
     if (keep.switches != 0) CONWriteString("Start switches %04x (system function 15)\r",(unsigned)keep.switches);
+    if (keep.inj.magic == INJ_MAGIC) CONWriteString("Fault injection %u armed%s\r",(unsigned)keep.inj.kind,
+                                                    (keep.switches & SW_INJECT) ? "" : " (switch 29 off)");
     if (rescueStarting && count >= 3) {                                         // Slower after failed starts
         uint32_t wait = (count - 2) * 5;
         if (wait > 60) wait = 60;
@@ -550,6 +594,18 @@ bool RESCUEInformation(uint8_t which,uint8_t *p) {
                 _RESCUESet32(p,healRegs[(which - 26) * 2]);_RESCUESet32(p+4,healRegs[(which - 26) * 2 + 1]);
             }
             return true;
+        case 30: {                                                              // The fault injection: armed
+            bool armed = keep.inj.magic == INJ_MAGIC;                           // (kind, argument, starts and
+            p[0] = armed ? keep.inj.kind : 0;p[1] = keep.inj.arg;               // tries left), the last that
+            p[2] = keep.inj.starts;p[3] = keep.inj.count;                       // fired (kind, argument, in
+            p[4] = keep.inj.firedKind;p[5] = keep.inj.firedArg;                 // which start), this start
+            p[6] = keep.inj.firedStart;p[7] = (uint8_t)keep.starts;
+            return true;
+        }
+        case 31:                                                                // What came of it, the mark
+            for (int i = 0;i < 4;i++) p[i] = keep.inj.res[i];                   // when it fired
+            _RESCUESet32(p+4,keep.inj.mark);
+            return true;
         case 7: {
             HIST h = now;
             h.devices = RESCUEDevices();
@@ -571,17 +627,96 @@ bool RESCUEInformation(uint8_t which,uint8_t *p) {
 
 //
 //      API 1,15: Parameter:0 0 read, 1 set the switches from Parameters:4..7, 2 clear the
-//      history. Gives the switches in Parameters:0..3, 1 in Parameter:4.
+//      history, 3 arm a fault injection (Parameter:1 its kind, 0 none; 2 its argument;
+//      4..7 INJ_MAGIC). Gives the switches in Parameters:0..3, 1 in Parameter:4, the armed
+//      injection in 5.
 //
 bool RESCUEStartSwitches(uint8_t *p) {
+    bool ok = true;
     if (p[0] == 1) {
         keep.switches = p[4] | (p[5] << 8) | (p[6] << 16) | ((uint32_t)p[7] << 24);
     } else if (p[0] == 2) {
         keep.count = keep.next = 0;keep.restarts = 0;
+    } else if (p[0] == 3) {                                                     // A fault injection: kind,
+        uint32_t m = p[4] | (p[5] << 8) | (p[6] << 16) | ((uint32_t)p[7] << 24);   // argument, the magic value
+        if (p[1] == 0) keep.inj.magic = 0;                                      // (0: none)
+        else if (m != INJ_MAGIC || p[1] > INJ_LAST) ok = false;
+        else {
+            keep.inj.magic = INJ_MAGIC;keep.inj.kind = p[1];keep.inj.arg = p[2];
+            keep.inj.starts = 2;
+            if (p[1] == INJ_SILENT) {
+                if (keep.inj.arg < 1) keep.inj.arg = 1;
+                if (keep.inj.arg > 3) keep.inj.arg = 3;
+            }
+            keep.inj.count = (p[1] == INJ_SILENT) ? keep.inj.arg : 0;
+        }
     }
     _KEEPSave();
     for (int i = 0;i < 8;i++) p[i] = 0;
     _RESCUESet32(p,keep.switches);p[4] = 1;
+    p[5] = keep.inj.magic == INJ_MAGIC ? keep.inj.kind : 0;
+    return ok;
+}
+
+// ***************************************************************************************
+//
+//      Fault injection (rescue.h): the recovery paths made to run. Each fires once, when
+//      it is armed (API 1,15 Parameter:0 3, the magic value) and start switch SW_INJECT is
+//      set; parts 30, 31 say what fired and what came of it, the history and parts 3..5,
+//      26..29 how a failure was caught.
+//
+// ***************************************************************************************
+
+extern "C" const uint32_t __attribute__((used)) _rescueInjRegs[8] = {           // r0..r7 at the injected fault
+    0x494E4A30u,0x494E4A31u,0x494E4A32u,0x494E4A33u,0x494E4A34u,0x494E4A35u,0x494E4A36u,0x494E4A37u
+};
+
+static void __attribute__((naked,noreturn,noinline)) _INJFault(void) {
+    __asm volatile(
+        "ldr r0, 1f\n"
+        "ldm r0, {r0-r7}\n"
+        "udf #0\n"
+        ".align 2\n"
+        "1:\n"
+        ".word _rescueInjRegs\n");
+}
+
+static void _INJStage(int stage) {                                              // A mark of the start
+    if (!rescueStarting || !(_INJArmed(INJ_FAULT) || _INJArmed(INJ_PANIC)) || stage != keep.inj.arg) return;
+    injStage = 0;
+    bool fault = keep.inj.kind == INJ_FAULT;
+    _INJFired(true);
+    if (fault) _INJFault();
+    panic("Injected panic at stage %d",stage);
+}
+
+uint8_t RESCUEInjectStick(uint8_t addr) {                                       // A stick transfer starts
+    static const uint8_t kinds[3] = { INJ_STICK_FAIL,INJ_STICK_SILENT,INJ_SEQ };
+    for (int i = 0;i < 3;i++) {
+        if (_INJArmed(kinds[i])) {
+            _INJFired(true);
+            if (kinds[i] == INJ_SEQ) injSeqAddr = addr;
+            return kinds[i];
+        }
+    }
+    return 0;
+}
+
+void RESCUEInjectDone(uint8_t tries,uint8_t result,bool dead) {                // ... and has ended: tries, its
+    uint8_t k = keep.inj.firedKind;                                             // result (FatFs), recoveries
+    keep.inj.res[0] = tries;keep.inj.res[1] = result;keep.inj.res[2] = recoveredOk;   // that worked, then:
+    keep.inj.res[3] = (k == INJ_STICK_SILENT) ? (dead ? 1 : 0) :                // left out; sequence errors;
+                      (k == INJ_SEQ) ? (uint8_t)seqErrors : recoveredFailed;    // recoveries that failed
+    _KEEPSave();
+}
+
+bool RESCUEInjectSilent(void) {                                                 // The storage wait: the stick
+    if (!_INJArmed(INJ_SILENT) || keep.inj.count == 0) return false;            // seems silent (it is there)
+    uint8_t left = keep.inj.count - 1;
+    if (keep.inj.count == keep.inj.arg) _INJFired(left == 0);                   // (the first try)
+    else if (left == 0) keep.inj.magic = 0;
+    keep.inj.count = left;
+    _KEEPSave();
     return true;
 }
 
@@ -666,11 +801,16 @@ static uint8_t _RESCUEHubPower(void) {                                          
     for (uint8_t a = 1;a < sizeof(drivers) && hub == 0;a++)                     // is behind them starts afresh
         if ((drivers[a] & (1 << 1)) && (mountedMask & (1u << a))) hub = a;      // (if the hub switches them)
     if (hub == 0) return 0;
-    uint8_t ports = 0;
+    uint8_t ports = 0,before = RESCUEDevices();
     while (ports < 8 && _RESCUEHubPort(hub,ports + 1,false)) ports++;           // (up to the first refused)
     uint64_t until = time_us_64() + 1000000;
     while (time_us_64() < until) { tuh_task();RESCUEPoll(); }
-    for (uint8_t p = 1;p <= ports;p++) _RESCUEHubPort(hub,p,true);
+    uint8_t during = RESCUEDevices();                                           // (the same: the hub does not
+    for (uint8_t p = 1;p <= ports;p++) _RESCUEHubPort(hub,p,true);              // switch its ports' power)
+    CONWriteString("USB: %u hub ports off, devices %u then %u\r",(unsigned)ports,(unsigned)before,(unsigned)during);
+    if (keep.inj.firedKind == INJ_SILENT && keep.inj.firedStart == (uint8_t)keep.starts) {
+        keep.inj.res[1] = ports;keep.inj.res[2] = before;keep.inj.res[3] = during;_KEEPSave();
+    }
     return ports;
 }
 
@@ -728,6 +868,7 @@ void RESCUEUSBDone(bool stick,bool pclink) {                                    
     else if (stick) outcome = keep.restarts ? OUT_STICK_BOOT : (now.ladder & 0x10) ? OUT_STICK_HOST : OUT_STICK;
     else if ((expectAtStart & 1) || ((expectAtStart & 2) && RESCUEDevices() == 0)) outcome = OUT_GIVEN_UP;
     _RESCUEEntry(outcome);
+    if (keep.inj.firedKind == INJ_SILENT && keep.inj.res[0] == 0) keep.inj.res[0] = outcome;
     keep.restarts = 0;
     _KEEPSave();
 }
@@ -840,8 +981,19 @@ void RESCUEHostIrq(bool host) {
 #define HOST_IRQ_CODE(f) __not_in_flash_func(f)
 #endif
 
+static uint32_t __attribute__((noinline)) _INJSeqIrq(uint32_t ints) {          // INJ_SEQ (in flash: only
+    if ((ints & USB_INTS_BUFF_STATUS_BITS) && (usb_hw->buf_status & 1u) &&      // when armed): a packet of
+        (usb_hw->dev_addr_ctrl & 0x7F) == injSeqAddr && (usb_hw->dev_addr_ctrl & 0xF0000) != 0) {   // the
+        injSeqAddr = 0;                                                         // stick's transfer is lost,
+        hw_clear_bits(&usb_hw->buf_status,1u);                                  // as a sequence error drops it
+        ints = usb_hw->ints | USB_INTS_ERROR_DATA_SEQ_BITS;
+    }
+    return ints;
+}
+
 static void HOST_IRQ_CODE(_RESCUEHostIrq)(void) {
     uint32_t ints = usb_hw->ints;
+    if (injSeqAddr != 0) ints = _INJSeqIrq(ints);
     if ((ints & USB_INTS_HOST_SOF_BITS) && !(keep.switches & SW_RAWSOF)) {     // TinyUSB switches the shared
         uint32_t a = usb_hw->dev_addr_ctrl;                                     // endpoint at a SOF: not while a
         int why = (usb_hw->sie_ctrl & USB_SIE_CTRL_SEND_SETUP_BITS) ? 0 :       // set-up goes (it would send it
@@ -885,7 +1037,7 @@ void __wrap_irq_remove_handler(uint num,irq_handler_t handler) {
 
 extern "C" bool RESCUEInformation(uint8_t which,uint8_t *p) {                  // Not built in: all 0
     for (int i = 0;i < 8;i++) p[i] = 0;
-    return which >= 3 && which <= 29;
+    return which >= 3 && which <= 31;
 }
 
 extern "C" bool RESCUEStartSwitches(uint8_t *p) {

@@ -80,6 +80,25 @@
 #define SW_RESETLONG    0x04000000                                              // port reset length in 100 ms steps
 #define SW_NOPARK       0x08000000                                              // a restart leaves the port as it is
 #define SW_RAWSOF       0x10000000                                              // TinyUSB's SOF switching unguarded
+#define SW_INJECT       0x20000000                                              // an armed fault injection may fire
+
+//
+//      Fault injection (API 1,15 Parameter:0 3, with INJ_MAGIC in Parameters:4..7 and
+//      SW_INJECT set): one at a time, once, kept through 2 restarts at most, gone at power
+//      off. What fired and what came of it: API 1,14 parts 30, 31.
+//
+#define INJ_MAGIC       0x214A4E49u                                             // "INJ!"
+#define INJ_STICK_FAIL  1                                                       // the next stick transfer fails once
+#define INJ_STICK_SILENT 2                                                      // the next stick transfer, and its
+                                                                                // repeats, get no answer
+#define INJ_SILENT      3                                                       // after the next restart the stick
+                                                                                // seems silent for 1..3 tries
+#define INJ_SEQ         4                                                       // a data sequence error in the next
+                                                                                // stick transfer's data
+#define INJ_API_HANG    5                                                       // the next API call never returns
+#define INJ_FAULT       6                                                       // a hard fault at a start's stage
+#define INJ_PANIC       7                                                       // a panic at a start's stage
+#define INJ_LAST        7
 
 #define OUT_STICK       1                                                       // How a start ended (history):
 #define OUT_STICK_HOST  2                                                       // the stick mounted at once, after
@@ -112,6 +131,9 @@ void RESCUEUSBDone(bool stick,bool pclink);
 void RESCUEHostIrq(bool host);                                                  // the next USB interrupt is the host's
 bool RESCUEParked(void);                                                        // the last restart held the port in reset
 void RESCUERecovered(bool ok);                                                  // a stick recovery, and how it went
+uint8_t RESCUEInjectStick(uint8_t addr);                                        // a stick transfer: the injection
+void RESCUEInjectDone(uint8_t tries,uint8_t result,bool dead);                  // that fires on it, and its end
+bool RESCUEInjectSilent(void);                                                  // the stick seems silent (start)
 extern volatile uint8_t rescueApi;                                              // API calls are watched
 #ifdef __cplusplus
 }
@@ -139,12 +161,15 @@ static inline void RESCUEUSBDone(bool stick,bool pclink) { (void)stick;(void)pcl
 static inline void RESCUEHostIrq(bool host) { (void)host; }
 static inline bool RESCUEParked(void) { return false; }
 static inline void RESCUERecovered(bool ok) { (void)ok; }
+static inline uint8_t RESCUEInjectStick(uint8_t addr) { (void)addr;return 0; }
+static inline void RESCUEInjectDone(uint8_t tries,uint8_t result,bool dead) { (void)tries;(void)result;(void)dead; }
+static inline bool RESCUEInjectSilent(void) { return false; }
 #endif
 
 #ifdef __cplusplus
 extern "C"
 #endif
-bool RESCUEInformation(uint8_t which,uint8_t *p);                               // API 1,14 parts 3..29
+bool RESCUEInformation(uint8_t which,uint8_t *p);                               // API 1,14 parts 3..31
 #ifdef __cplusplus
 extern "C"
 #endif

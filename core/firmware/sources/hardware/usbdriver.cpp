@@ -30,7 +30,8 @@
 //
 // ***************************************************************************************
 
-static short lastReport[KBD_MAX_KEYCODE] = { 0 };                               // state at last HID report.
+static int8_t lastReport[KBD_MAX_KEYCODE] = { 0 };                              // state at last HID report
+                                                                                // (-1, 0, 1)
 
 static volatile bool resetWanted = false;                                       // Ctrl+Alt+AltGr seen
 
