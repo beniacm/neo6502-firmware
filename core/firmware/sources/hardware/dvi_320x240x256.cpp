@@ -520,11 +520,12 @@ void DVIStart(void) {
 		lockTmds = spin_lock_claim_unused(true);                                // be the one a mutex or queue of core 0
 		lockColour = spin_lock_claim_unused(true);                              // holds (USB, files), and core 1 then
 	}                                                                           // waits with its interrupts off
+	RESCUEMark(4);
 	dvi_init(&dvi0,lockTmds,lockColour);                                        // Initialise DVI. 
 	HDMISoundInit(&dvi0);                                                       // Sound over HDMI: ready, and off
 
 	BLDPaintStack(1);                                                           // For API 1,14's stack depth
-	multicore_launch_core1(core1_main);                               			// Start DVI worker core (RP2040 core 1)
+	RESCUEMark(5);multicore_launch_core1(core1_main);RESCUEMark(6);                               			// Start DVI worker core (RP2040 core 1)
 }
 
 // ***************************************************************************************

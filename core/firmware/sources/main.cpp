@@ -34,6 +34,7 @@ void ResetSystem(void) {
 // ***************************************************************************************
 
 int main() {
+    RESCUEMark(2);                                                              // (NEO_RESCUE: how far the start got)
     BLDPaintStack(0);                                                           // For API 1,14's stack depth
     DSPReset();                                                                 // Initialises everything.
     THWStart();

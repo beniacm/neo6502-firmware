@@ -188,6 +188,7 @@ uint32_t GMPReadDigitalController(uint8_t index) {
 // ***************************************************************************************
 
 void __time_critical_func(KBDSync)(void) {
+    RESCUEPoll();
     if (PCLIsActive()) {                                                        // Device on a PC
         PCLSync();
     } else {

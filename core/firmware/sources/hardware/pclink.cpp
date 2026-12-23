@@ -215,7 +215,7 @@ void PCLInitialise(void) {
 #if NEO_BOOT_TRACE
     CONWrite('2');
 #endif
-    tusb_rhport_init(0,&device);
+    RESCUEMark(8);tusb_rhport_init(0,&device);RESCUEMark(9);
 #if NEO_BOOT_TRACE
     CONWrite('3');
 #endif
@@ -230,11 +230,11 @@ void PCLInitialise(void) {
         while (!tud_mounted() && !time_reached(until)) tud_task();
         if (!tud_mounted()) reset_usb_boot(0,0);                                // A PC, but it could not set us
                                                                                 // up: let it flash us instead.
-        CONWriteString("PC link\r");
+        RESCUEMark(10);CONWriteString("PC link\r");
     } else {
         tud_deinit(0);                                                          // No PC: the usual USB host
         _PCLOverlay(false);                                                     // (the device side is gone)
-        tusb_rhport_init(0,&host);
+        tusb_rhport_init(0,&host);RESCUEMark(11);
     }
 }
 

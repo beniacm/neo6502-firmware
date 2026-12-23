@@ -35,7 +35,7 @@ target_sources(firmware PRIVATE main.cpp
     hardware/layers/lay8.c hardware/layers/lay8_kernel.S
     hardware/usbdriver.cpp  hardware/timer.cpp  hardware/sound.cpp
     hardware/fileimplementation.cpp hardware/flashstore.cpp hardware/tick.cpp hardware/serial.cpp hardware/ports.cpp hardware/usbserial.cpp hardware/pclink.cpp
-    hardware/GamepadController.cpp ${PADSOURCES} hardware/cxxruntime.cpp hardware/buildinfo.cpp
+    hardware/GamepadController.cpp ${PADSOURCES} hardware/cxxruntime.cpp hardware/buildinfo.cpp hardware/rescue.cpp
     ${COMMONSRC}/strtod.c hardware/heap.c
 
     #
@@ -156,3 +156,9 @@ add_custom_target(reset
 )
 
 add_dependencies(upload firmware)
+
+# NEO_RESCUE (bring-up images): the firmware's own watchdog resets, reboots and boot loader
+# calls first switch off the rescue's watchdog (rescue.cpp)
+if(NEO_RESCUE)
+    target_link_options(firmware PRIVATE "LINKER:--wrap=rom_reset_usb_boot" "LINKER:--wrap=watchdog_enable" "LINKER:--wrap=watchdog_reboot")
+endif()

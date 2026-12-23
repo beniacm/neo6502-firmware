@@ -79,7 +79,7 @@ void TIMECRITICAL(DSPSync)(void)
 
 void DSPReset(void) {
 	const char bootString[] = PROMPT;
-	MEMInitialiseMemory();                                                      // Set up memory, load kernel ROM
+	MEMInitialiseMemory();RESCUEMark(3);                                                      // Set up memory, load kernel ROM
 	MSEInitialise();  															// Mouse first, before starting graphics.
 	CURInitialise();
 	RSCReset();  														// No retro screen
@@ -100,13 +100,14 @@ void DSPReset(void) {
 #endif
 	while (*c != '\0') CONWrite(*c++);	
 	
+	RESCUEReport();RESCUEMark(7);
 	KBDInitialise();                                                            // Initialise keyboard & USB system.
 	KBDEvent(0,0xFF,0);                                                         // Reset the keyboard manager
 	SNDInitialise();                                                            // Initialise sound hardware
 	SNDManager();                                                               // Initialise sound manager
 	SNDResetAll();  													// A song or a note left from before the reset
 	CONWrite(0x80+6);
-	STOSynchronise();                                                           // Synchronise storage
+	STOSynchronise();RESCUEMark(12);                                                           // Synchronise storage
 	CONWrite(0x80+2);
 	IOInitialise(); 															// UEXT Initialise.
 }

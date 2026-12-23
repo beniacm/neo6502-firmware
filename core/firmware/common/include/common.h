@@ -76,6 +76,7 @@
 #include "interface/ports.h"
 #include "interface/blitter.h"
 #include "interface/buildinfo.h"
+#include "interface/rescue.h"
 #include "interface/gamepad.h"
 #include "interface/editor.h"
 

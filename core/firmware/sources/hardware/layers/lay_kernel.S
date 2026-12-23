@@ -753,7 +753,23 @@ isr_hardfault:
         str  r3, [r0, #24]
         mov  sp, r0
         bx   lr
+#if NEO_RESCUE
+9:      mov  r2, sp                 @ NEO_RESCUE: the fault's frame (main stack) to rescue.cpp,
+        ldr  r0, [r2, #24]          @ which goes to the USB boot loader: pc,
+        ldr  r1, [r2, #20]          @ lr,
+        ldr  r3, [r2, #28]          @ xpsr, on this core's stack from its top
+        ldr  r4, =0xd0000000
+        ldr  r4, [r4]
+        ldr  r5, =__StackTop
+        cmp  r4, #0
+        beq  8f
+        ldr  r5, =__StackOneTop
+8:      mov  sp, r5
+        bl   RESCUEFault
+7:      b    7b
+#else
 9:      bkpt #0
         b    9b
+#endif
         .ltorg
 #endif
