@@ -126,5 +126,6 @@ GROUP 10 UExt I/O
     FUNCTION 18 Check if Byte Available
         DPARAMS[0] = SERIsByteAvailable() ? 1 : 0;
     DOCUMENTATION
-        See if a byte is available in the UART input buffer. If available Parameter:0 is non zero.
+        See if a byte is available in the UART input buffer. If available Parameter:0 is non zero. The firmware keeps up to
+        511 received bytes (512 byte buffer, build option NEO_UART_RX; 2047 in builds with a 2048 byte buffer).
         

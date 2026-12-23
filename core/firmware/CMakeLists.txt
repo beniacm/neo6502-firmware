@@ -60,8 +60,13 @@ add_compile_definitions(STORE_SIZE=${NEO_STORE_SIZE})
 #   NEO_SOUND_IN_FLASH  the sound interrupt's code runs from flash, not RAM
 #   NEO_CODE_TO_FLASH   code marked for RAM that only code in flash calls goes to flash
 #                       (sources/linker/default_text_excludes.incl)
-#   NEO_HOST_IRQ_FLASH  with it, TinyUSB's host interrupt code is in flash too (off: in RAM,
-#                       as before; about 1 KB more RAM, so the store must be smaller)
+#   NEO_HOST_IRQ_FLASH  with it, TinyUSB's host interrupt code is in flash too. Off by default:
+#                       in RAM, as TinyUSB has it, the configuration that ran on the board
+#                       (flash reads add time to each host interrupt, so to the window in
+#                       which TinyUSB's endpoint switch can meet a SETUP; rescue.cpp). In RAM
+#                       it takes about 1 KB more, which is why NEO_UART_RX is 512 by default.
+#                       -DNEO_HOST_IRQ_FLASH=ON -DNEO_UART_RX=2048: the flash variant, 2 KB
+#                       UART buffer (heap margin 24 bytes; not run on the board)
 #   NEO_SIMPLE_HEAP     the heap only gives (the DVI buffers at start): heap.c
 #   NEO_PCL_OVERLAY     the USB device side (PC link) and the USB host side share RAM: only
 #                       one of them runs after start (sources/linker_pcl, pclink.cpp)
@@ -74,7 +79,8 @@ add_compile_definitions(STORE_SIZE=${NEO_STORE_SIZE})
 # These change what a program or the screen can do; they are off (as before) by default:
 #   NEO_HDMI_SOUND      sound over HDMI (0: the API says it cannot be on)
 #   NEO_TMDS_BUFFERS    DVI line buffers, 3 (2: the video core can work one line ahead less)
-#   NEO_UART_RX         UART receive buffer bytes (a power of 2; the API reads from it)
+#   NEO_UART_RX         UART (UEXT) receive buffer bytes (a power of 2; the API reads from
+#                       it): 512 by default (2048 before, and with NEO_HOST_IRQ_FLASH on)
 #   NEO_USBS_RX         USB serial adapter receive buffer bytes (a power of 2; the API
 #                       documents up to 2047 bytes buffered)
 # When the start goes wrong (sources/hardware/rescue.cpp):
@@ -97,7 +103,7 @@ option(NEO_PCL_OVERLAY "USB device and host share RAM" ON)
 option(NEO_DEFER_MOUNT "Mount USB sticks outside TinyUSB's callbacks" ON)
 option(NEO_STACK_PAINT "Fill the stacks at start, for API 1,14's stack depth" ON)
 option(NEO_BOOT_TRACE "Marks on the screen as USB starts (to find a stop)" OFF)
-option(NEO_HOST_IRQ_FLASH "With NEO_CODE_TO_FLASH: TinyUSB's host interrupt code in flash too" ON)
+option(NEO_HOST_IRQ_FLASH "With NEO_CODE_TO_FLASH: TinyUSB's host interrupt code in flash too" OFF)
 option(NEO_SELFHEAL "A start that dies or hangs restarts the board and says why" ON)
 option(NEO_RESCUE "Bring-up image: a start that fails goes back to the USB boot loader" OFF)
 option(NEO_RESET_CLOSE "A reset (system function 7, Ctrl+Alt+AltGr) closes the open files first" ON)
@@ -105,7 +111,7 @@ set(NEO_STICK_TIMEOUT 3000 CACHE STRING "ms a USB stick transfer may take before
 set(NEO_ALARMS 4 CACHE STRING "SDK timer pool entries")
 set(NEO_MSC_MAXLUN 1 CACHE STRING "USB stick logical units kept")
 set(NEO_TMDS_BUFFERS 3 CACHE STRING "DVI line buffers")
-set(NEO_UART_RX 2048 CACHE STRING "UART receive buffer bytes")
+set(NEO_UART_RX 512 CACHE STRING "UART receive buffer bytes")
 set(NEO_USBS_RX 2048 CACHE STRING "USB serial adapter receive buffer bytes")
 foreach(v NEO_OWN_STRTOD NEO_FS_TINY NEO_SOUND_IN_FLASH NEO_SIMPLE_HEAP NEO_HDMI_SOUND NEO_PCL_OVERLAY NEO_DEFER_MOUNT NEO_CODE_TO_FLASH NEO_STACK_PAINT NEO_BOOT_TRACE NEO_RESCUE NEO_RESET_CLOSE NEO_SELFHEAL NEO_HOST_IRQ_FLASH)
     if(${v})

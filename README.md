@@ -2,34 +2,91 @@
 Firmware and emulators for the Neo6502 retro-computer
 
 **This is a fork** of [paulscottrobson/neo6502-firmware](https://github.com/paulscottrobson/neo6502-firmware),
-the Neo6502's firmware and emulators by Paul Robson and contributors. Everything below is added by the fork;
-the rest is upstream's. "Board" means it has run on a real Neo6502; "emulator" means it is tested there only.
+the Neo6502's firmware and emulators by Paul Robson and contributors. Everything in this section is added
+by the fork; the rest of this page is upstream's. In the status column, "board" means it has run on a real
+Neo6502 (a Neo6502kbd: its on-board USB hub with the keyboard, a USB stick, an ESP32 serial adapter and
+a gamepad on the hub's ports), "emulator" that it is tested there only, "untested" that it is built in but
+has not been made to happen yet.
 
-| What the fork adds | Where it is described | Run on |
+### The machine
+
+| What the fork adds | Where it is described | Status |
 |---|---|---|
-| **USB serial adapters** on the USB host port (CDC ACM, CP210x, CH34x, FTDI, PL2303), API group 14; an ESP32 with ESP-AT is a **WiFi bridge**, UEXT stays free | `config/system/group14_usbserial.inc`, `api-listing.md` | board (a download over WiFi arrives intact) |
-| **autoexec.neo** runs at start-up (Esc held: skipped), no start-up beep | `core/kernel` | board |
-| **PC link**: the USB port plugged into a PC at power-on is a USB device: keys, an exact screen dump, a FAT image on the PC as the Neo's disk, reset and flashing without the BOOT button (`neolink.py`) | [pclink/README.md](pclink/README.md) | board |
+| **Unified 128 KB store**: the video RAM, the graphics objects and 21,504 bytes after them in one block, outside the 6502's 64 KB, which stays whole: copy in, copy out, swap (blitter functions 7-9), its free ranges in each mode (10), and blitter pages $82/$83 for all of it | blitter functions 7-10 in `config/system/group12_blitter.inc` | board: the store test passes there (54 checks; `core/emulator/tests/store`) |
+| **Flash store**: the 1.5 MB of flash the firmware does not use, kept through power-off and updates, read through the blitter (pages $A0 up), written in 4 KB blocks | blitter functions 5, 6 in `config/system/group12_blitter.inc` | board |
 | **Screen modes 7, 8, 9**, built line by line on core 1: mode 7 80x60 text at 640x480 (the console can write to it: an **80-column console**), mode 8 two 80-column text windows with objects, mode 9 320x240x256 with four scrolling tile layers, 128 objects, a copper list and a raster interrupt | graphics function 68 in `config/display/group5_graphics.inc`, [documents/layer-modes](documents/layer-modes/DESIGN.md) | board |
 | **Retro screens**: PET and C64 (VIC-II) text and bitmap modes from 6502 memory, also as the console | graphics function 68 | board (PET) |
 | **Sound**: 8 stereo voices with instruments, samples and a song player that runs by itself (sound functions 12-16), **sound over HDMI** (function 10), the buzzer switch (11), a one-bit retro voice (9) | `config/miscellany/group8_sound.inc`, [documents/hdmi-sound.md](documents/hdmi-sound.md) | board (HDMI sound heard through a capture device; not yet re-checked by ear with the 128 KB store) |
-| **Flash store**: the 1.5 MB of flash the firmware does not use, kept through power-off and updates, read through the blitter (pages $A0 up), written in 4 KB blocks | blitter functions 5, 6 in `config/system/group12_blitter.inc` | board |
-| **Unified 128 KB store**: the video RAM, the graphics objects and 21,504 bytes after them in one block, outside the 6502's 64 KB, which stays whole: copy in, copy out, swap (blitter functions 7-9), its free ranges in each mode (10), and blitter pages $82/$83 for all of it | blitter functions 7-10 in `config/system/group12_blitter.inc` | board: its store test passes there (54 checks) |
-| **Build information** (system function 14): store size, build switches, heap left, the deepest each core's stack has been, buffer sizes | `config/system/group1_system.inc` | board (heap left 728 bytes, core 0 stack 1,076 of 2,048 bytes, core 1 732 of 960) |
+| **USB serial adapters** on the USB host port (CDC ACM, CP210x, CH34x, FTDI, PL2303), API group 14; an ESP32 with ESP-AT is a **WiFi bridge**, UEXT stays free | `config/system/group14_usbserial.inc`, `api-listing.md` | board (a download over WiFi arrives intact) |
+| **PC link**: the USB port plugged into a PC at power-on is a USB device: keys, an exact screen dump, a FAT image on the PC as the Neo's disk, reset and flashing without the BOOT button (`neolink.py`) | [pclink/README.md](pclink/README.md) | board |
+| **autoexec.neo** runs at start-up (Esc held: skipped), no start-up beep | `core/kernel` | board |
 | **Frame interrupt** (system function 12) and a **cycle counter** (13) | `config/system/group1_system.inc` | emulator (board use not recorded) |
 | Gamepad 0079:0006 and a controller's raw report (controller function 4) | `config/miscellany/group7_controller.inc` | board |
-| A leaner firmware: without the C++ library's exception code (file names and file copies need no heap), string to number without the heap, the heap used only by the display at start, code that need not be in RAM moved to flash: flash image 277,460 bytes before (7c031e65), 200,156 now; this is what makes room for the 128 KB store | the commit messages of f7fe7dd8 and 1f80ad62 | board |
-| USB sticks mounted outside TinyUSB's callbacks (a mount read the stick inside one and could overflow core 0's stack) | `sources/hardware/storage/usb_storage.cpp` | board: a stick at start; plugging in later, hubs and two sticks not yet checked |
-| **Build switches** (`NEO_*`): each RAM saving can be set back to find a fault, e.g. the store size, the PC link overlay, the heap, code to flash, HDMI sound | `core/firmware/CMakeLists.txt` | the defaults on the board |
-| **Self-healing start** (`NEO_SELFHEAL`, on): a start that dies (hard fault, panic) or hangs (core 0 kept from its main poll for 7 s, or the watchdog) restarts the board, more slowly after 3 failed starts in a row; the next start shows the cause, the stage and USB device reached, pc and lr under its boot line, and system function 14 parts 3-5 give them | `core/firmware/sources/hardware/rescue.cpp`, `config/system/group1_system.inc` | board (A4: restarts not counted as failures, record read back) |
-| **USB after a restart**: the host port is reset before the host starts (TinyUSB's port reset does nothing on the RP2040); if a stick or device that was there before a restart stays silent, the USB host starts again, then the board restarts (twice at most), then it goes on without it; the last 8 starts are kept (system function 14 parts 6-23) and start switches (function 15) turn each suspect off for the next starts | `core/firmware/sources/hardware/pclink.cpp`, `storage/usb_storage.cpp`, `rescue.cpp` | emulator only builds it (not yet on the board) |
-| **USB stick and port, more stubborn**: a restart of the firmware's own holds the USB port in reset until the host starts again (the on-board hub is never left with a floating upstream port), the PC link try is left out after a restart that had USB devices, a system reset asks the sticks to write their caches first, the ladder switches the hub's ports off and on before it restarts the board, and prints one line of what the port did per step; TinyUSB's switching of its one shared endpoint no longer interrupts a set-up packet (it was sent again as data, from a pointer that could be anywhere: a hard fault seen on the board) nor a transfer younger than a frame, a USB data sequence error fails the transfer instead of a panic, a fault or hang keeps r0..r7, a stick transfer is good only if every stage and the status are, and a failed one starts USB again and puts the stick back on its drive, still mounted (twice a transfer at most); API calls that hang restart the board; serial adapter settings wait 1 s at most and come back after USB starts again; system function 14 part 24 counts it all | `rescue.cpp`, `pclink.cpp`, `storage/usb_storage.cpp`, `usbserial.cpp` | emulator only builds it (not yet on the board) |
+
+### Room for it: a leaner firmware
+
+| What | Where it is described | Status |
+|---|---|---|
+| Without the C++ library's exception code (file names and file copies need no heap), string to number without the heap, the heap used only by the display at start, code that need not be in RAM moved to flash, smaller buffers: the flash image went from 277,460 bytes (7c031e65) to 200,156, and the RAM freed is what holds the 128 KB store. The USB work below has taken some of it back (about 212,000 bytes now) | the commit messages of f7fe7dd8 and 1f80ad62 | board |
+| **Build switches** (`NEO_*`): each RAM saving can be set back to find a fault, e.g. the store size, the PC link overlay, the heap, code to flash, HDMI sound, where TinyUSB's host interrupt code is | `core/firmware/CMakeLists.txt` | the defaults on the board |
+| **Build information** (system function 14): the store size, the build switches, the heap left, the deepest each core's stack has been, buffer sizes; and, parts 3-29, why the board last restarted, the last 8 starts, the USB host's counts | `config/system/group1_system.inc` | board (352 bytes of heap left after start; core 0's stack at most 1,060 of 2,048 bytes in the build before) |
+
+### A start that does not hang, USB that comes back
+
+| What | Where it is described | Status |
+|---|---|---|
+| **Self-healing start** (`NEO_SELFHEAL`, on): the start is watched (watchdog and a timer alarm); one that dies (hard fault, panic) or hangs restarts the board, more slowly after 3 failed starts in a row, and the next start shows the cause, the stage and USB device reached, pc, lr and r0..r7 under its boot line; the last 8 starts are kept as a history (system function 14) | `core/firmware/sources/hardware/rescue.cpp` | board: it brought the board back from hard faults and a panic in USB start-ups by itself |
+| **Start switches** (system function 15): kept through restarts, cleared at power off, each turns one of the measures below off (or on) for the following starts, to find out which one matters | `config/system/group1_system.inc` | board |
+| **API-call watch**: after the start, an API call that does not come back within 30 s without polling anything restarts the board (cause "hang", the call in the mark) | `rescue.cpp` | untested (it has never fired) |
+| **USB stick transfers end**: a transfer that has no answer in 3 s is given up and the stick left out until it is plugged in again (before, the firmware waited for ever); a transfer is good only if every stage and the status block are | `sources/hardware/storage/usb_storage.cpp` | board (the time limit has not had to fire there) |
+| **A reset closes the files and flushes the stick first** (system function 7, Ctrl+Alt+AltGr): what was written reaches the stick, which is also asked to write its cache before the port is reset | `sources/main.cpp`, `usb_storage.cpp` | board (restarts after file writes) |
+| **The USB port is reset before the host starts** (TinyUSB's port reset does nothing on the RP2040, so a hub that was set up before a restart kept its address), and **held in reset through the firmware's own restarts**: the boot ROM resets the USB controller, so the port is driven to SE0 again from the firmware's first moment until the host starts; the on-board hub never sees its upstream port floating for long. After a restart that had USB devices, the PC link try is left out | `sources/hardware/pclink.cpp`, `rescue.cpp` | board |
+| **TinyUSB's shared-endpoint switch kept from a SETUP**: the RP2040 host has one endpoint for all control and bulk transfers, and TinyUSB switches it between waiting transfers at a frame start. Reading TinyUSB shows it can do so while a SETUP packet is going out; it then saves the endpoint from the previous transfer's buffer bits and resumes the SETUP as an OUT data transfer from a stale pointer: a hard fault, or a device that never gets its SETUP. The firmware's wrapper of the host interrupt keeps that frame start from TinyUSB while a SETUP goes out, when other events come in the same interrupt, and while the transfer is younger than a frame. TinyUSB itself is unchanged | `rescue.cpp` (host interrupt wrapper), system function 14 part 25 | board, but not proven to matter: the build before it had 2 hard faults at that place in 36 restarts (each healed by one more restart). With the guard, 36 of 36 restarts were clean and it held back a frame start for a SETUP in 6 of them; with it turned off (start switch 28) also 36 of 36. That build differs from the one before in more than the guard (the port is held through restarts), so what removed the faults is not shown |
+| **A data sequence error fails the transfer** instead of TinyUSB's panic, and is counted | `rescue.cpp` | untested (none has happened since) |
+| **Stick recovery**: a stick transfer that fails starts the USB host again, the stick goes back to its drive, still mounted (open files go on), and the transfer is made again (2 times a transfer, 4 times a stick) | `usb_storage.cpp` | untested |
+| **Recovery ladder** when a stick or device that was there before a restart stays silent: the USB host again, the hub's ports switched off and on, up to 2 board restarts, then on without it; one line on the screen per step says what the port did | `rescue.cpp`, `usb_storage.cpp` | board for the host again, the restarts and giving up (in December 2026 they did not bring back USB that had stopped answering after a write and a reset; only power off did); the hub port step untested |
+| **Serial adapter control** (line coding, control lines) waits 1 s at most (TinyUSB's own wait has no limit), and the settings come back when the adapter is found again | `sources/hardware/usbserial.cpp` | board (the WiFi bridge) |
+| System function 0 (reset the interfaces) no longer starts USB and the PC link try again (the PC link's RAM overlay wiped the running USB host's state) | `pclink.cpp` | untested |
+| USB sticks mounted outside TinyUSB's callbacks (a mount read the stick inside one and could overflow core 0's stack) | `usb_storage.cpp` | board: a stick at start; plugging in later and two sticks not yet checked |
 | **NEO_RESCUE** (off): a bring-up image that goes back to the USB boot loader by itself when its start fails, and keeps the cause, the stage reached and the faulting address for picotool | `core/firmware/sources/hardware/rescue.cpp` | board (it found a start-up fault) |
+
+### Emulator
+
+| What | Where it is described | Status |
+|---|---|---|
 | Emulator: modes 7, 8 and 9 through the same reference renderer; mode 7 and mode 8 write their tables into the video RAM as the firmware does; IRQ and BRK push the break flag right; exact 60 Hz frames; `record:` writes picture and sound; `usbserial:<device>` uses a serial port of the PC | `core/emulator`, tests in `core/emulator/tests/store` | emulator |
 
-The 128 KB store is the default build (`NEO_STORE_SIZE`, 0x20000). Pre-built firmware with Tali Forth 2 and
-its WiFi words is in the releases of [beniacm/TaliForth2](https://github.com/beniacm/TaliForth2/releases)
-(the releases so far predate the unified store).
+### Builds, and what they cost
+
+`make firmware` (or `devtools/build.sh`; [devtools/README.md](devtools/README.md) has the dependencies
+and their versions) gives the configuration that ran on the board: the 128 KB store, TinyUSB's host
+interrupt code in RAM as TinyUSB has it, and a 512 byte UART receive buffer. The host interrupt
+code stays in RAM because that is how it ran there, and because from flash a host interrupt can take
+longer, which would widen the window in which the endpoint switch above can meet a SETUP; the RAM it
+takes is why the UART buffer is smaller. Other images:
+
+| Build options | Image | Board |
+|---|---|---|
+| (none) | USB sticks, the default | this configuration ran there with `-DNEO_BOOT_TRACE=ON` (72 restarts, above) |
+| `-DNEO_BOOT_TRACE=ON` | the same, with marks on the screen as USB starts; the image the board runs | board |
+| `-DSTORAGE_TYPE=SDCARD` | SD card storage instead of USB sticks | not run on a board |
+| `-DNEO_HOST_IRQ_FLASH=ON -DNEO_UART_RX=2048` | host interrupt code in flash, 2 KB UART buffer (the default before) | not run on a board in this version |
+
+- The RAM is nearly all used: the linker leaves 56 bytes (default) or 24 bytes (flash variant) more than
+  the 12,032 bytes the firmware needs for its heap; on the board 352 bytes are left after start
+  (default).
+- The UART (UEXT) receive buffer is 512 bytes instead of 2,048 (as before the fork): about 44 ms of
+  input at 115,200 baud before bytes are lost. The WiFi bridge is not on the UART (it is a USB serial
+  adapter, whose buffer is still 2,048 bytes).
+- Not proven yet: that the SETUP guard is what removed the faults (above), the hub port step, stick recovery, the
+  sequence error path, the API-call watch, a stick plugged in after the start, two sticks, the SD card
+  build with these changes, the controller's own port reset (start switch 19). Why USB sometimes stopped
+  answering until power off after a write and a reset (before the stick was flushed and the port
+  held) is not known; it has not happened since.
+
+Pre-built firmware with Tali Forth 2 and its WiFi words is in the releases of
+[beniacm/TaliForth2](https://github.com/beniacm/TaliForth2/releases) (the releases so far predate the
+unified store).
 
 ## The home page
 
