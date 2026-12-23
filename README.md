@@ -1,25 +1,32 @@
 # neo6502-firmware
 Firmware and emulators for the Neo6502 retro-computer
 
-> **This fork** adds **USB serial adapters** on the USB host port and an **autoexec.neo**, so an ESP32 running
-> [ESP-AT](https://github.com/espressif/esp-at) can be plugged in as a **WiFi bridge**
-> (UEXT stays free). Everything else is unchanged upstream firmware.
->
-> * USB serial adapters: CDC ACM, CP210x, CH34x, FTDI and PL2303 (TinyUSB CDC host), 115200 8N1
->   when plugged in; DTR/RTS are left alone, because they reset ESP32 boards.
-> * API **group 14, USB Serial**: status with vendor/product ID, speed, write byte/block,
->   read byte/block, bytes waiting (2 KB buffer), DTR/RTS, clear input. See
->   `core/firmware/common/config/system/group14_usbserial.inc` and `api-listing.md`.
-> * Start-up: no beep, and `autoexec.neo` on the storage runs if there is one (BASIC is
->   loaded first, so a program that returns ends up in BASIC). Hold Esc during reset to
->   skip it.
-> * Emulator option `usbserial:<device>` uses a serial port of the PC (Linux/macOS),
->   e.g. `neo usbserial:/dev/ttyUSB0`, so programs can be tried with the real ESP32.
->
-> Pre-built firmware (`.uf2`), with Tali Forth 2 for the Neo6502 and its WiFi words
-> (`wifi.fs`), is in the releases of
-> [beniacm/TaliForth2](https://github.com/beniacm/TaliForth2/releases), which also
-> explains how to flash ESP-AT on the ESP32.
+**This is a fork** of [paulscottrobson/neo6502-firmware](https://github.com/paulscottrobson/neo6502-firmware),
+the Neo6502's firmware and emulators by Paul Robson and contributors. Everything below is added by the fork;
+the rest is upstream's. "Board" means it has run on a real Neo6502; "emulator" means it is tested there only.
+
+| What the fork adds | Where it is described | Run on |
+|---|---|---|
+| **USB serial adapters** on the USB host port (CDC ACM, CP210x, CH34x, FTDI, PL2303), API group 14; an ESP32 with ESP-AT is a **WiFi bridge**, UEXT stays free | `config/system/group14_usbserial.inc`, `api-listing.md` | board (a download over WiFi arrives intact) |
+| **autoexec.neo** runs at start-up (Esc held: skipped), no start-up beep | `core/kernel` | board |
+| **PC link**: the USB port plugged into a PC at power-on is a USB device: keys, an exact screen dump, a FAT image on the PC as the Neo's disk, reset and flashing without the BOOT button (`neolink.py`) | [pclink/README.md](pclink/README.md) | board |
+| **Screen modes 7, 8, 9**, built line by line on core 1: mode 7 80x60 text at 640x480 (the console can write to it: an **80-column console**), mode 8 two 80-column text windows with objects, mode 9 320x240x256 with four scrolling tile layers, 128 objects, a copper list and a raster interrupt | graphics function 68 in `config/display/group5_graphics.inc`, [documents/layer-modes](documents/layer-modes/DESIGN.md) | board |
+| **Retro screens**: PET and C64 (VIC-II) text and bitmap modes from 6502 memory, also as the console | graphics function 68 | board (PET) |
+| **Sound**: 8 stereo voices with instruments, samples and a song player that runs by itself (sound functions 12-16), **sound over HDMI** (function 10), the buzzer switch (11), a one-bit retro voice (9) | `config/miscellany/group8_sound.inc`, [documents/hdmi-sound.md](documents/hdmi-sound.md) | board (HDMI sound heard through a capture device; not yet re-checked by ear with the 128 KB store) |
+| **Flash store**: the 1.5 MB of flash the firmware does not use, kept through power-off and updates, read through the blitter (pages $A0 up), written in 4 KB blocks | blitter functions 5, 6 in `config/system/group12_blitter.inc` | board |
+| **Unified 128 KB store**: the video RAM, the graphics objects and 21,504 bytes after them in one block, outside the 6502's 64 KB, which stays whole: copy in, copy out, swap (blitter functions 7-9), its free ranges in each mode (10), and blitter pages $82/$83 for all of it | blitter functions 7-10 in `config/system/group12_blitter.inc` | board: its store test passes there (54 checks) |
+| **Build information** (system function 14): store size, build switches, heap left, the deepest each core's stack has been, buffer sizes | `config/system/group1_system.inc` | board (heap left 728 bytes, core 0 stack 1,076 of 2,048 bytes, core 1 732 of 960) |
+| **Frame interrupt** (system function 12) and a **cycle counter** (13) | `config/system/group1_system.inc` | emulator (board use not recorded) |
+| Gamepad 0079:0006 and a controller's raw report (controller function 4) | `config/miscellany/group7_controller.inc` | board |
+| A leaner firmware: without the C++ library's exception code (file names and file copies need no heap), string to number without the heap, the heap used only by the display at start, code that need not be in RAM moved to flash: flash image 277,460 bytes before (7c031e65), 200,156 now; this is what makes room for the 128 KB store | the commit messages of f7fe7dd8 and 1f80ad62 | board |
+| USB sticks mounted outside TinyUSB's callbacks (a mount read the stick inside one and could overflow core 0's stack) | `sources/hardware/storage/usb_storage.cpp` | board: a stick at start; plugging in later, hubs and two sticks not yet checked |
+| **Build switches** (`NEO_*`): each RAM saving can be set back to find a fault, e.g. the store size, the PC link overlay, the heap, code to flash, HDMI sound | `core/firmware/CMakeLists.txt` | the defaults on the board |
+| **NEO_RESCUE** (off): a bring-up image that goes back to the USB boot loader by itself when its start fails, and keeps the cause, the stage reached and the faulting address for picotool | `core/firmware/sources/hardware/rescue.cpp` | board (it found a start-up fault) |
+| Emulator: modes 7, 8 and 9 through the same reference renderer; mode 7 and mode 8 write their tables into the video RAM as the firmware does; IRQ and BRK push the break flag right; exact 60 Hz frames; `record:` writes picture and sound; `usbserial:<device>` uses a serial port of the PC | `core/emulator`, tests in `core/emulator/tests/store` | emulator |
+
+The 128 KB store is the default build (`NEO_STORE_SIZE`, 0x20000). Pre-built firmware with Tali Forth 2 and
+its WiFi words is in the releases of [beniacm/TaliForth2](https://github.com/beniacm/TaliForth2/releases)
+(the releases so far predate the unified store).
 
 ## The home page
 
