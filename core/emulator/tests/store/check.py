@@ -10,6 +10,7 @@ want = {}
 used = 256 + (g[1] + g[2]) * 128 + g[3] * 512
 used = (used + 3) & ~3
 ranges = []
+checks = 0
 for i in range(0, 256, 4):
     n, kind, err, x = log[i:i+4]
     if n == 0 and kind == 0: break
@@ -18,6 +19,7 @@ for i in range(0, 256, 4):
         ranges.append((n & 0x7f, err, s, e))
     else:
         ok = kind == ord('P')
+        checks += 1
         bad += not ok
         print(f"check {n:2d} {'pass' if ok else 'FAIL'} (error byte {err})")
 S = ranges[0][3] if ranges else 0x20000                    # the store's size, as range 0 says
@@ -29,6 +31,8 @@ for k, (r, w) in enumerate(zip(ranges, expect)):
     bad += not ok
     print(f"range {r[0]} ({names[r[0]]}{', '+labels[k] if labels[k] else ''}): error {r[1]} ${r[2]:05X}..${r[3]:05X} {'pass' if ok else 'FAIL, wanted %r' % (w,)}")
 if len(ranges) != len(expect): bad += 1; print("FAIL: ranges logged", len(ranges))
+CHECKS = 53                                                # storetest.asm's checks
+if checks != CHECKS: bad += 1; print(f"FAIL: {checks} checks logged, wanted {CHECKS}")
 hdr = d[0x180:0x184]
 print("gfx header read through the store:", hdr.hex(), "file:", g[:4].hex(), 'pass' if hdr == g[:4] else 'FAIL')
 bad += hdr != g[:4]

@@ -87,6 +87,9 @@
 #define CFG_TUH_HID                 4 // typical keyboard + mouse device can have 3-4 HID interfaces
 #define CFG_TUH_MIDI                0 // there will be at most one MIDIStreaming Interface descriptor
 #define CFG_TUH_MSC                 1
+#ifdef NEO_MSC_MAXLUN
+#define CFG_TUH_MSC_MAXLUN          NEO_MSC_MAXLUN  // logical units kept per stick: TinyUSB sets up
+#endif                                              // and the firmware mounts LUN 0 only
 #define CFG_TUH_VENDOR              0
 
 // max device support (excluding hub device)

@@ -134,6 +134,11 @@ if(NEO_CODE_TO_FLASH)
 else()
     set_property(TARGET firmware APPEND PROPERTY PICO_TARGET_LINKER_SCRIPT_OVERRIDE_PATHS ${CMAKE_CURRENT_LIST_DIR}/linker_ram)
 endif()
+# NEO_PCL_OVERLAY: the USB device side's RAM code and data at the same addresses as the USB
+# host side's data (linker_pcl/section_default_data.incl, pclink.cpp).
+if(NEO_PCL_OVERLAY)
+    pico_add_linker_script_override_path(firmware ${CMAKE_CURRENT_LIST_DIR}/linker_pcl FILES section_default_data.incl)
+endif()
 
 target_include_directories(firmware PUBLIC ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_CURRENT_LIST_DIR}/hardware)
 pico_add_extra_outputs(firmware)

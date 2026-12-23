@@ -256,10 +256,22 @@ static void _CPUMode8Tables(void) {
 	}
 }
 
+//
+//		Mode 7 likewise: the firmware builds its colour table in the top 16 KB of the video
+//		RAM (60416..76799) every frame; here it is $5A.
+//
+static void _CPUMode7Table(void) {
+	memset(graphicsMemory + 320 * 240 - 16384,0x5A,16384);
+}
+
 static void _CPUBeamBlank(void) {
 	beamLayers = RSCLayerRegisters() != 0;
 	beamRegs = beamLayers ? RSCLayerRegisters() : RSCHiresRegisters();
-	if (!beamLayers) { layerState.latched = 0;return; }
+	if (!beamLayers) {
+		layerState.latched = 0;
+		if (beamRegs != 0) _CPUMode7Table();
+		return;
+	}
 	if (layerState.font == NULL) h8Init(&layerState,RSCHiresFontByte);
 	uint8_t pal[256][3];
 	for (int i = 0;i < 256;i++) GFXGetPalette(i,&pal[i][0],&pal[i][1],&pal[i][2]);

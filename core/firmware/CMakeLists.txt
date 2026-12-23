@@ -42,10 +42,10 @@ pico_sdk_init()
 
 add_compile_options(-Wall -Werror -O2)
 
-# The unified store's size (interface/memory.h). 128k (0x20000) needs RAM that only the
-# options below that change what a program sees can give (NEO_HDMI_SOUND, NEO_TMDS_BUFFERS,
-# NEO_UART_RX, NEO_USBS_RX), so the default is the largest size that fits without them:
-#   cmake -DNEO_STORE_SIZE=0x20000 -DNEO_HDMI_SOUND=0 -DNEO_TMDS_BUFFERS=2 ...
+# The unified store's size (interface/memory.h). 128k (0x20000) fits with the defaults
+# below (472 bytes over the heap guard), thanks to NEO_PCL_OVERLAY; the default stays 122k
+# until the overlay has been tried on the board (PC link and USB host both):
+#   cmake -DNEO_STORE_SIZE=0x20000
 # The linker refuses a build that leaves too little heap (sources/CMakeLists.txt).
 set(NEO_STORE_SIZE 0x1E800 CACHE STRING "Unified store bytes")
 add_compile_definitions(STORE_SIZE=${NEO_STORE_SIZE})
@@ -61,6 +61,12 @@ add_compile_definitions(STORE_SIZE=${NEO_STORE_SIZE})
 #   NEO_CODE_TO_FLASH   code marked for RAM that only code in flash calls goes to flash
 #                       (sources/linker/default_text_excludes.incl)
 #   NEO_SIMPLE_HEAP     the heap only gives (the DVI buffers at start): heap.c
+#   NEO_PCL_OVERLAY     the USB device side (PC link) and the USB host side share RAM: only
+#                       one of them runs after start (sources/linker_pcl, pclink.cpp)
+#   NEO_MSC_MAXLUN      logical units TinyUSB keeps a size for, per stick (it sets up, and the
+#                       firmware mounts, LUN 0 only; TinyUSB's default is 4)
+#   NEO_ALARMS          SDK timer pool entries (a 50 Hz tick and one sleep at a time; a
+#                       sleep with the pool full waits without it)
 # These change what a program or the screen can do; they are off (as before) by default:
 #   NEO_HDMI_SOUND      sound over HDMI (0: the API says it cannot be on)
 #   NEO_TMDS_BUFFERS    DVI line buffers, 3 (2: the video core can work one line ahead less)
@@ -76,10 +82,13 @@ option(NEO_SOUND_IN_FLASH "Sound interrupt code in flash" ON)
 option(NEO_CODE_TO_FLASH "RAM code called only from flash goes to flash" ON)
 option(NEO_SIMPLE_HEAP "Heap that only gives" ON)
 option(NEO_HDMI_SOUND "Sound over HDMI" ON)
+option(NEO_PCL_OVERLAY "USB device and host share RAM" ON)
+set(NEO_ALARMS 4 CACHE STRING "SDK timer pool entries")
+set(NEO_MSC_MAXLUN 1 CACHE STRING "USB stick logical units kept")
 set(NEO_TMDS_BUFFERS 3 CACHE STRING "DVI line buffers")
 set(NEO_UART_RX 2048 CACHE STRING "UART receive buffer bytes")
 set(NEO_USBS_RX 2048 CACHE STRING "USB serial adapter receive buffer bytes")
-foreach(v NEO_OWN_STRTOD NEO_FS_TINY NEO_SOUND_IN_FLASH NEO_SIMPLE_HEAP NEO_HDMI_SOUND)
+foreach(v NEO_OWN_STRTOD NEO_FS_TINY NEO_SOUND_IN_FLASH NEO_SIMPLE_HEAP NEO_HDMI_SOUND NEO_PCL_OVERLAY)
     if(${v})
         add_compile_definitions(${v}=1)
     else()
@@ -87,7 +96,8 @@ foreach(v NEO_OWN_STRTOD NEO_FS_TINY NEO_SOUND_IN_FLASH NEO_SIMPLE_HEAP NEO_HDMI
     endif()
 endforeach()
 add_compile_definitions(NEO_FS_VOLUMES=${NEO_FS_VOLUMES} NEO_CDC_BUFSIZE=${NEO_CDC_BUFSIZE} NEO_CDCH_BUFSIZE=${NEO_CDCH_BUFSIZE}
-    DVI_N_TMDS_BUFFERS=${NEO_TMDS_BUFFERS} NEO_UART_RX=${NEO_UART_RX} NEO_USBS_RX=${NEO_USBS_RX})
+    DVI_N_TMDS_BUFFERS=${NEO_TMDS_BUFFERS} NEO_UART_RX=${NEO_UART_RX} NEO_USBS_RX=${NEO_USBS_RX}
+    PICO_TIME_DEFAULT_ALARM_POOL_MAX_TIMERS=${NEO_ALARMS} NEO_MSC_MAXLUN=${NEO_MSC_MAXLUN})
 
 # To change the default serial config for all apps, pass e.g.
 #   cmake -DDVI_DEFAULT_SERIAL_CONFIG=pimoroni_demo_hdmi_cfg ..

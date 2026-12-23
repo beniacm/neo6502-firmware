@@ -27,7 +27,7 @@ struct _PaletteState {  														// Current RGB Palette values.
 // ***************************************************************************************
 
 static void GFXInitialise320x240x256(void) {
-	gMode.xCSize = 53;gMode.yCSize = 30;										// Console text size
+	gMode.xCSize = MAXCONSOLEWIDTH;gMode.yCSize = MAXCONSOLEHEIGHT;				// Console text size (53 x 30)
 	gMode.xGSize = 320;gMode.yGSize = 240;  									// Graphics pixel size.
 	gMode.fontWidth = 6;gMode.fontHeight = 8;  									// Font size on display
 	gMode.graphicsMemory = graphicsMemory;  									// Set up memory pointers.

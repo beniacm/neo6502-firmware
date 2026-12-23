@@ -13,11 +13,11 @@
 #ifndef _GRAPHICS_H
 #define _GRAPHICS_H
 
-#define MAXCONSOLEWIDTH  	(80) 	 											// Max console size 
-#define MAXCONSOLEHEIGHT  	(30)
+#define MAXCONSOLEWIDTH  	(53) 	 											// Console size (graphics.cpp), the
+#define MAXCONSOLEHEIGHT  	(30)												// row length of consoleMemory
 #define MAXGRAPHICSMEMORY 	(320 * 240)  										// Max byte memory , graphics
-#define MAXCONSOLEMEMORY 	(MAXCONSOLEWIDTH * (MAXCONSOLEHEIGHT+1))			// Max byte memory, console text.
-																				// (extra line for scrolling.)
+#define MAXCONSOLEMEMORY 	(MAXCONSOLEWIDTH * MAXCONSOLEHEIGHT)				// Console text cells. (Was 80 x 31:
+																				// nothing reads past xCSize, yCSize.)
 struct GraphicsMode {
 	uint16_t xCSize,yCSize;														// Max size of console (chars)
 	uint16_t xGSize,yGSize;														// Size of console (pixels) [0,0 = no graphics]

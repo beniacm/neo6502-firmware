@@ -1,0 +1,130 @@
+/* The SDK's section_default_data.incl (pico-sdk 2.x) with the NEO_PCL_OVERLAY sections. */
+/* Defines the following symbols for use by code:
+    __data_start__, __data_end__
+    __mutex_array_start, __mutex_array_end
+    __etext
+    __bss_start__, __bss_end__
+    __tls_base, __tls_end
+    __tbss_end
+    __global_pointer$
+*/
+
+SECTIONS
+{
+    .data : {
+        __data_start__ = .;
+        *(vtable)
+
+        *(EXCLUDE_FILE(*dcd_rp2040.c.o *usbd.c.o *cdc_device.c.o) .time_critical*)
+
+        /* remaining .text and .rodata; i.e. stuff we exclude in ..._excludes files because we want it in RAM */
+        *(.text*)
+        . = ALIGN(4);
+        *(.rodata*)
+        . = ALIGN(4);
+
+        PROVIDE_HIDDEN (__emutls_array_start = .);
+        *(.*.__emutls_v.*)
+        PROVIDE_HIDDEN (__emutls_array_end = .);
+        . = ALIGN(4);
+
+        *(.data*)
+        *(.sdata*)
+
+	    /* Linking against non PIC archives, or using TLS without -ftls-model=local-exec (which we shouldn't),
+	       generate dynamic data relocations via got sections, so include them explicitly to avoid surprises.
+	       Ideally these are always 0 sized */
+        *(.got)
+        *(.got.*)
+
+        . = ALIGN(4);
+        *(.after_data.*)
+        . = ALIGN(4);
+        /* preinit data */
+        PROVIDE_HIDDEN (__mutex_array_start = .);
+        KEEP(*(SORT(.mutex_array.*)))
+        KEEP(*(.mutex_array))
+        PROVIDE_HIDDEN (__mutex_array_end = .);
+
+        *(.jcr)
+        . = ALIGN(4);
+    } > RAM AT> RAM_STORE
+
+    .tdata : {
+        . = ALIGN(4);
+		*(.tdata .tdata.* .gnu.linkonce.td.*)
+        /* All data end */
+        __tdata_end = .;
+    } > RAM AT> RAM_STORE
+    PROVIDE(__data_end__ = .);
+
+    /* __etext is (for backwards compatibility) the name of the .data init source pointer (...) */
+    __etext = LOADADDR(.data);
+
+    . = ALIGN(4);
+    /* note that .tbss is expected to directly follow .tdata */
+    .tbss (NOLOAD) : {
+        __bss_start__ = .;
+        __tls_base = .;
+        *(.tbss .tbss.* .gnu.linkonce.tb.*)
+        *(.tcommon)
+
+        . = ALIGN(4);
+        __tls_end = .;
+    } > RAM
+
+    /* workaround RISC-V GNU linker bug with spacer section (otherwise it places .bss over .tbss) */
+    .tbss_space (NOLOAD) : {
+        . = __bss_start__ + SIZEOF(.tbss);
+    } > RAM
+
+    /* NEO_PCL_OVERLAY: the USB device side (PC link) and the USB host side never both run
+       after start (pclink.cpp), so they share these addresses. The device side's RAM code
+       is copied here from flash by pclink.cpp, with its data cleared, before the device
+       starts; the host side is cleared before the host starts. All of it lies between
+       __bss_start__ and __bss_end__, so it is clear at start too. */
+    .pcl_code : {
+        __pcl_start = .;
+        *dcd_rp2040.c.o(.time_critical*)
+        *usbd.c.o(.time_critical*)
+        *cdc_device.c.o(.time_critical*)
+        . = ALIGN(4);
+        __pcl_code_end = .;
+    } > RAM AT> RAM_STORE
+    __pcl_code_load = LOADADDR(.pcl_code);
+
+    .pcl_bss (NOLOAD) : {
+        *dcd_rp2040.c.o(.bss .bss.* COMMON)
+        *usbd.c.o(.bss .bss.* COMMON)
+        *cdc_device.c.o(.bss .bss.* COMMON)
+        *pclink.cpp.o(.bss._ZL8heldKeys .bss._ZZ24tud_descriptor_string_cb*)
+        . = ALIGN(4);
+        __pcl_end = .;
+    } > RAM
+
+    .usbhost_bss ADDR(.pcl_code) (NOLOAD) : {
+        *usbh.c.o(.bss .bss.* COMMON)
+        *hcd_rp2040.c.o(.bss .bss.* COMMON)
+        *hub.c.o(.bss .bss.* COMMON)
+        *hid_host.c.o(.bss .bss.* COMMON)
+        *msc_host.c.o(.bss .bss.* COMMON)
+        *cdc_host.c.o(.bss .bss.* COMMON)
+        *usbserial.cpp.o(.bss._ZL8rxBuffer)
+        . = ALIGN(4);
+        __usbhost_end = .;
+    } > RAM
+    ASSERT(__usbhost_end >= __pcl_end, "NEO_PCL_OVERLAY: the host side must be the larger (what follows starts after it)")
+
+    .bss (NOLOAD) : {
+        . = ALIGN(4);
+        __tbss_end = .;
+
+        *(SORT_BY_ALIGNMENT(SORT_BY_NAME(.bss*)))
+        *(COMMON)
+        PROVIDE(__global_pointer$ = . + 2K);
+        *(.sbss*)
+        . = ALIGN(4);
+        __bss_end__ = .;
+    } > RAM
+
+}

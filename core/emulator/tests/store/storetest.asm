@@ -457,6 +457,51 @@ start   sei
         lda diff
 +       jsr okz             ; check 49: no tables written on the 320x240 screen
 
+; ---- 10. mode 7: each frame the firmware builds its colour table in the top 16 KB of the
+;      video RAM (60416..76799). Fill 39936..76799 with $11 and see what is written.
+        jsr fill11
+        ldx #7
+        jsr mode
+        jsr frames
+        lda #$5a
+        sta val
+        lda #<60416
+        ldx #>60416
+        ldy #16384/256
+        jsr scanv
+        lda same
+        jsr okz             ; check 50: the table, every byte
+        lda #<39936
+        ldx #>39936
+        ldy #20480/256
+        jsr scan
+        lda same
+        jsr okz             ; check 51: below it left
+        jsr fill11          ; a program writes over it: the next frames write it again
+        jsr frames
+        lda #$5a
+        sta val
+        lda #<60416
+        ldx #>60416
+        ldy #16384/256
+        jsr scanv
+        lda same
+        jsr okz             ; check 52: written again
+        lda #0              ; off: the 320x240 screen
+        sta PAR+0
+        sta PAR+1
+        #api 5,68
+        jsr fill11
+        jsr frames
+        lda #$5a
+        sta val
+        lda #<60416
+        ldx #>60416
+        ldy #16384/256
+        jsr scanv
+        lda diff
+        jsr okz             ; check 53: not after mode 7 has ended
+
 ; ---- done: save the log and reset
         lda #<fname
         sta PAR+0

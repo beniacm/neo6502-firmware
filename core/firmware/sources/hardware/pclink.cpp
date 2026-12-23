@@ -183,9 +183,30 @@ bool PCLIsActive(void) {
     return pclActive;
 }
 
+//
+//      NEO_PCL_OVERLAY: the device side's RAM code and data and the host side's data are at
+//      the same addresses (linker_pcl/section_default_data.incl). The device side is set up
+//      there before the device starts, the host side cleared before the host starts.
+//
+#if NEO_PCL_OVERLAY
+extern "C" uint8_t __pcl_start[],__pcl_code_end[],__pcl_code_load[],__pcl_end[],__usbhost_end[];
+
+static void _PCLOverlay(bool device) {
+    if (device) {
+        memcpy(__pcl_start,__pcl_code_load,__pcl_code_end - __pcl_start);
+        memset(__pcl_code_end,0,__pcl_end - __pcl_code_end);
+    } else {
+        memset(__pcl_start,0,__usbhost_end - __pcl_start);
+    }
+}
+#else
+static void _PCLOverlay(bool device) {}
+#endif
+
 void PCLInitialise(void) {
     const tusb_rhport_init_t device = { .role = TUSB_ROLE_DEVICE,.speed = TUSB_SPEED_FULL };
     const tusb_rhport_init_t host = { .role = TUSB_ROLE_HOST,.speed = TUSB_SPEED_FULL };
+    _PCLOverlay(true);
     tusb_rhport_init(0,&device);
     absolute_time_t until = make_timeout_time_ms(1000);                         // A PC talks within a second
     while (!tud_connected() && !time_reached(until)) tud_task();
@@ -198,6 +219,7 @@ void PCLInitialise(void) {
         CONWriteString("PC link\r");
     } else {
         tud_deinit(0);                                                          // No PC: the usual USB host
+        _PCLOverlay(false);                                                     // (the device side is gone)
         tusb_rhport_init(0,&host);
     }
 }
@@ -313,10 +335,14 @@ static void _PCLProcessInput(bool keysMayDrop) {
     }
 }
 
-static void _PCLScreenDump(void) {
-    uint8_t rgb[768];
-    for (int i = 0;i < 256;i++) GFXGetPalette(i,&rgb[i*3],&rgb[i*3+1],&rgb[i*3+2]);
-    if (pclPacket('F',rgb,768)) pclWrite(gMode.graphicsMemory,320*240);
+static void _PCLScreenDump(void) {                                              // The palette 16 colours at a
+    uint8_t rgb[48];                                                            // time (the stack is small)
+    if (!pclPacket('F',NULL,0)) return;
+    for (int c = 0;c < 256;c += 16) {
+        for (int i = 0;i < 16;i++) GFXGetPalette(c+i,&rgb[i*3],&rgb[i*3+1],&rgb[i*3+2]);
+        if (!pclWrite(rgb,sizeof(rgb))) return;
+    }
+    pclWrite(gMode.graphicsMemory,320*240);
 }
 
 //
