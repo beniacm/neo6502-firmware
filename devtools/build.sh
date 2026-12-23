@@ -7,7 +7,7 @@
 #   On the PATH: arm-none-eabi-gcc (and -nm, -size), cmake, make, python3, 64tass.
 # Examples: build.sh usb                     the default (the configuration that runs on the board)
 #           build.sh trace -DNEO_BOOT_TRACE=ON  with the start-up marks
-#           build.sh sd -DSTORAGE_TYPE=SDCARD   the SD card image
+#           build.sh sd -DSTORAGE_TYPE=SDCARD -DNEO_STORE_SIZE=0x1E800   the SD card image (122 KB store)
 #           build.sh flash -DNEO_HOST_IRQ_FLASH=ON -DNEO_UART_RX=2048
 set -e
 H=$(cd "$(dirname "$0")" && pwd)

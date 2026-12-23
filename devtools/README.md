@@ -43,10 +43,10 @@ Used here: Arm GNU Toolchain 14.2.Rel1 (gcc 14.2.1), 64tass 1.60.3243.
 
     devtools/build.sh usb                                              # the default: the configuration that runs on the board
     devtools/build.sh trace -DNEO_BOOT_TRACE=ON                       # with marks on the screen as USB starts
-    devtools/build.sh sd -DSTORAGE_TYPE=SDCARD                        # SD card storage instead of USB sticks
+    devtools/build.sh sd -DSTORAGE_TYPE=SDCARD -DNEO_STORE_SIZE=0x1E800 # SD card storage (with the 128 KB store it does not fit)
     devtools/build.sh flash -DNEO_HOST_IRQ_FLASH=ON -DNEO_UART_RX=2048 # host interrupt code in flash, 2 KB UART buffer
 
 The image is `core/firmware/build/DIR/sources/firmware.uf2`. The build options (`NEO_*`) are
 described at the top of `core/firmware/CMakeLists.txt`. `make firmware` at the top builds the
-default USB and SD card images as before. The emulator: `make elinux` in `core/emulator` (the
+SD card image first, with the 128 KB store, so it stops there for now. The emulator: `make elinux` in `core/emulator` (the
 result is `bin/neo`), then `core/emulator/tests/store/run.sh bin/neo`.

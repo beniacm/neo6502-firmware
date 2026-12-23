@@ -58,8 +58,8 @@ has not been made to happen yet.
 
 ### Builds, and what they cost
 
-`make firmware` (or `devtools/build.sh`; [devtools/README.md](devtools/README.md) has the dependencies
-and their versions) gives the configuration that ran on the board: the 128 KB store, TinyUSB's host
+`devtools/build.sh` ([devtools/README.md](devtools/README.md) has the dependencies and their versions)
+gives the configuration that ran on the board: the 128 KB store, TinyUSB's host
 interrupt code in RAM as TinyUSB has it, and a 512 byte UART receive buffer. The host interrupt
 code stays in RAM because that is how it ran there, and because from flash a host interrupt can take
 longer, which would widen the window in which the endpoint switch above can meet a SETUP; the RAM it
@@ -69,9 +69,11 @@ takes is why the UART buffer is smaller. Other images:
 |---|---|---|
 | (none) | USB sticks, the default | this configuration ran there with `-DNEO_BOOT_TRACE=ON` (72 restarts, above) |
 | `-DNEO_BOOT_TRACE=ON` | the same, with marks on the screen as USB starts; the image the board runs | board |
-| `-DSTORAGE_TYPE=SDCARD` | SD card storage instead of USB sticks | not run on a board |
+| `-DSTORAGE_TYPE=SDCARD -DNEO_STORE_SIZE=0x1E800` | SD card storage instead of USB sticks: with the 128 KB store it does not fit (5,660 bytes of RAM short), with a 122 KB store it does | not run on a board |
 | `-DNEO_HOST_IRQ_FLASH=ON -DNEO_UART_RX=2048` | host interrupt code in flash, 2 KB UART buffer (the default before) | not run on a board in this version |
 
+- `make firmware` and `make release` build the SD card image first, with the 128 KB store, so they stop
+  there for now; build the images with `devtools/build.sh`.
 - The RAM is nearly all used: the linker leaves 56 bytes (default) or 24 bytes (flash variant) more than
   the 12,032 bytes the firmware needs for its heap; on the board 352 bytes are left after start
   (default).

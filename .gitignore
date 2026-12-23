@@ -88,4 +88,4 @@ documents/release/source/api.tex
 # Fork: local work and downloaded dependencies stay out (devtools/README.md says how to get them)
 /candidates/
 /ut/
-/devtools/deps/
+/devtools/deps
