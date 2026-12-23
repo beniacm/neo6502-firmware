@@ -113,9 +113,7 @@ static uint8_t SAMPLEFUNC(_RSDNextStreamBit)(uint8_t *r) {
 //
 // ***************************************************************************************
 
-int SAMPLEFUNC(RSDGetSample)(void) {
-    if (rsdRegisters == 0) return 0;
-    uint8_t *r = cpuMemory + rsdRegisters;
+static int __attribute__((noinline)) SAMPLEFUNC(_RSDSample)(uint8_t *r) {
     uint8_t mode = r[0];
 
     int32_t strHigh = 0;                                                    // The stream clock runs always
@@ -159,6 +157,11 @@ int SAMPLEFUNC(RSDGetSample)(void) {
     }
     dcLevel += (x * 256 - dcLevel) >> 8;                                   // Speakers do not pass DC
     return x - (dcLevel >> 8);
+}
+
+int SAMPLEFUNC(RSDGetSample)(void) {                                        // (off: asked before the work saves
+    if (rsdRegisters == 0) return 0;                                        // its registers, every sample)
+    return _RSDSample(cpuMemory + rsdRegisters);
 }
 
 // ***************************************************************************************
