@@ -50,6 +50,10 @@ API_FN_DSP_RESET       = #$00 ; API function
 API_FN_MOS             = #$08 ; API function
 API_FN_DEBUG_WRITE     = #$0A ; API function
 API_FN_VERSION         = #$0B ; API function
+API_FN_FRAME_INTERRUPT = #$0C ; API function
+API_FN_CYCLES_AND_TIME = #$0D ; API function
+API_FN_BUILD_INFORMATION = #$0E ; API function
+API_FN_START_SWITCHES  = #$0F ; API function
 
 ; Console functions (Group 2)
 API_GROUP_CONSOLE     = #$02 ; API function group
@@ -159,6 +163,8 @@ API_FN_SET_DRAW_SIZE   = #$42 ; API function
 API_FN_SET_FLIP        = #$43 ; API function
 API_FN_GET_PALETTE     = #$26 ; API function
 API_FN_WRITE_PIXEL     = #$27 ; API function
+API_FN_SET_RETRO_SCREEN = #$44 ; API function
+API_FN_UPDATE_RETRO_SCREEN = #$45 ; API function
 
 ; Graphics parameters (Group 5, Function 1 - Group 6, Function 2)
 API_FLIP_HORZ = #$00 ; API parameter (flag)
@@ -197,6 +203,7 @@ API_GROUP_CONTROLLER   = #$07 ; API function group
 API_FN_READ_CONTROLLER = #$01 ; API function
 API_FN_CONTROLLER_COUNT = #$02 ; API function
 API_FN_READ_CONTROLLER_N = #$03 ; API function
+API_FN_READ_RAW_REPORT = #$04 ; API function
 
 ; Controller results (Group 7, Function 1)
 API_CONTROLLER_LEFT  = #$01 ; API result (status bit-mask)
@@ -216,6 +223,14 @@ API_FN_PLAY_SOUND    = #$05 ; API function
 API_FN_SOUND_STATUS  = #$06 ; API function
 API_FN_QUEUE_SOUND_EXT = #$07 ; API function
 API_FN_CHANNEL_COUNT   = #$08 ; API function
+API_FN_RETRO_SOUND     = #$09 ; API function
+API_FN_HDMI_SOUND      = #$0A ; API function
+API_FN_BUZZER          = #$0B ; API function
+API_FN_VOICE_PLAY      = #$0C ; API function
+API_FN_VOICE_RELEASE   = #$0D ; API function
+API_FN_VOICE_SET       = #$0E ; API function
+API_FN_SONG            = #$0F ; API function
+API_FN_SOUND_SETTINGS  = #$10 ; API function
 
 ; Sound parameters (Group 8, Functions 2,4,5)
 API_SOUND_CH_00 = #$00 ; API parameter (channel index)
@@ -487,11 +502,29 @@ API_FN_BLITTER_BUSY    = #$01 ; API function
 API_FN_BLIT_SIMPLE     = #$02 ; API function
 API_FN_BLIT_COMPLEX    = #$03 ; API function
 API_FN_BLIT_IMAGE      = #$04 ; API function
+API_FN_WRITE_FLASH_STORE = #$05 ; API function
+API_FN_FLASH_STORE_SIZE = #$06 ; API function
+API_FN_STORE_WRITE     = #$07 ; API function
+API_FN_STORE_READ      = #$08 ; API function
+API_FN_STORE_SWAP      = #$09 ; API function
+API_FN_STORE_RANGE     = #$0A ; API function
 
 ; Editor functions (Group 13)
 API_GROUP_EDITOR       = #$0D ; API function group
 API_FN_EDITOR_INIT     = #$01 ; API function
 API_FN_EDITOR_REENTER  = #$02 ; API function
+
+; USB serial adapter functions (Group 14)
+API_GROUP_USB_SERIAL   = #$0E ; API function group
+API_FN_USBS_STATUS     = #$01 ; API function
+API_FN_USBS_SET_SPEED  = #$02 ; API function
+API_FN_USBS_WRITE_BYTE = #$03 ; API function
+API_FN_USBS_READ_BYTE  = #$04 ; API function
+API_FN_USBS_BYTES_AVAILABLE = #$05 ; API function
+API_FN_USBS_READ_BLOCK = #$06 ; API function
+API_FN_USBS_WRITE_BLOCK = #$07 ; API function
+API_FN_USBS_SET_CONTROL_LINES = #$08 ; API function
+API_FN_USBS_CLEAR_INPUT = #$09 ; API function
 
 
 ;--------;
