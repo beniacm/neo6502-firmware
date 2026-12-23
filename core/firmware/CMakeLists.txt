@@ -42,13 +42,35 @@ pico_sdk_init()
 
 add_compile_options(-Wall -Werror -O2)
 
-# The unified store's size (interface/memory.h): 128k (0x20000), which fits with the defaults
-# below (436 bytes over the heap guard) thanks to NEO_PCL_OVERLAY; run on the board in both
-# USB set-ups (PC link and USB host). Smaller for a build with switches set back, e.g.
+# The unified store's size (interface/memory.h). Empty (the default): 128k (0x20000) with USB
+# stick storage, which fits with the defaults below (56 bytes over the heap guard) thanks to
+# NEO_PCL_OVERLAY; 122k (0x1E800) with SD card storage, whose driver (FatFS SD SPI) takes
+# about 5.5 KB more RAM: 128k does not fit there. Programs ask for the size (API 12,10, 1,14).
+# Smaller for a build with switches set back, e.g.
 #   cmake -DNEO_STORE_SIZE=0x1E800 -DNEO_PCL_OVERLAY=OFF
 # The linker refuses a build that leaves too little heap (sources/CMakeLists.txt).
-set(NEO_STORE_SIZE 0x20000 CACHE STRING "Unified store bytes")
-add_compile_definitions(STORE_SIZE=${NEO_STORE_SIZE})
+set(NEO_STORE_SIZE "" CACHE STRING "Unified store bytes (empty: 0x20000, 0x1E800 with SD card storage)")
+set(NEO_STORE_SD_MAX 0x1E800)
+if(STORAGE_TYPE STREQUAL "SDCARD")
+    if(NEO_STORE_SIZE STREQUAL "")
+        set(NEO_STORE_SIZE_USED ${NEO_STORE_SD_MAX})
+        message(STATUS "SD card storage: the unified store is 122k (${NEO_STORE_SD_MAX}); 128k does not fit with the SD card driver")
+    else()
+        math(EXPR _neo_store "${NEO_STORE_SIZE}")
+        math(EXPR _neo_store_max "${NEO_STORE_SD_MAX}")
+        if(_neo_store GREATER _neo_store_max)
+            message(FATAL_ERROR "NEO_STORE_SIZE=${NEO_STORE_SIZE} does not fit with SD card storage: "
+                "at most ${NEO_STORE_SD_MAX} (122k). Leave NEO_STORE_SIZE out (or empty) for that "
+                "size; in a build directory configured before, give -DNEO_STORE_SIZE= or delete it.")
+        endif()
+        set(NEO_STORE_SIZE_USED ${NEO_STORE_SIZE})
+    endif()
+elseif(NEO_STORE_SIZE STREQUAL "")
+    set(NEO_STORE_SIZE_USED 0x20000)
+else()
+    set(NEO_STORE_SIZE_USED ${NEO_STORE_SIZE})
+endif()
+add_compile_definitions(STORE_SIZE=${NEO_STORE_SIZE_USED})
 
 # RAM for the 128k store. Each of these can be set back (e.g. -DNEO_FS_TINY=0) to find a fault
 # on the board; the defaults are what the 128k build needs.
