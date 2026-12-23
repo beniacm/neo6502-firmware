@@ -56,7 +56,10 @@ void DSPHandler(uint8_t *cBlock, uint8_t *memory)  								// (in flash: 4.5 KB 
 	*DCOMMAND = 0;					     										// Clear the message indicating completion.
 																				// Sweet 16 needs this to call routines. Doesn't matter because
 																				// it isn't actually synchronous.
-	#include "data/dispatch_code.h"  
+	uint8_t fn = *DFUNCTION;
+	RESCUECommand(cmd,fn,false,0);  											// (the start is watched until the
+	#include "data/dispatch_code.h"  											// program runs: rescue.cpp)
+	RESCUECommand(cmd,fn,true,*DERROR);
 }
 
 // ***************************************************************************************
@@ -79,7 +82,7 @@ void TIMECRITICAL(DSPSync)(void)
 
 void DSPReset(void) {
 	const char bootString[] = PROMPT;
-	MEMInitialiseMemory();RESCUEMark(3);                                                      // Set up memory, load kernel ROM
+	MEMInitialiseMemory();RESCUEMark(RS_MEMORY);                                                      // Set up memory, load kernel ROM
 	MSEInitialise();  															// Mouse first, before starting graphics.
 	CURInitialise();
 	RSCReset();  														// No retro screen
@@ -100,14 +103,14 @@ void DSPReset(void) {
 #endif
 	while (*c != '\0') CONWrite(*c++);	
 	
-	RESCUEReport();RESCUEMark(7);
+	RESCUEReport();RESCUEMark(RS_BOOTLINE);
 	KBDInitialise();                                                            // Initialise keyboard & USB system.
 	KBDEvent(0,0xFF,0);                                                         // Reset the keyboard manager
 	SNDInitialise();                                                            // Initialise sound hardware
 	SNDManager();                                                               // Initialise sound manager
 	SNDResetAll();  													// A song or a note left from before the reset
 	CONWrite(0x80+6);
-	STOSynchronise();RESCUEMark(12);                                                           // Synchronise storage
+	STOSynchronise();RESCUEMark(RS_STORE_DONE);                                                           // Synchronise storage
 	CONWrite(0x80+2);
 	IOInitialise(); 															// UEXT Initialise.
 }

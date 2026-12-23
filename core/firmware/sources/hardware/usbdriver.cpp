@@ -107,6 +107,7 @@ static void usbKeepRawReport(uint8_t dev_addr,uint8_t const *report,uint16_t len
 }
 
 void tuh_hid_mount_cb(uint8_t dev_addr, uint8_t instance, uint8_t const* desc_report, uint16_t desc_len) {
+    RESCUEMarkDev(RS_HID_MOUNT,dev_addr,(instance << 8) | tuh_hid_interface_protocol(dev_addr, instance));
     uint16_t vid, pid;
     tuh_vid_pid_get(dev_addr, &vid, &pid);
 

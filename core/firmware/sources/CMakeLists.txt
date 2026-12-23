@@ -129,8 +129,10 @@ set_source_files_properties(${picodvi_SOURCE_DIR}/software/libdvi/dvi.c PROPERTI
 # The C++ unwinder in flash, not in RAM (3 KB): our default_text_excludes.incl before the SDK's.
 # NEO_CODE_TO_FLASH: code marked for RAM that only flash code calls goes to flash (linker/);
 # off, as before (linker_ram/).
-if(NEO_CODE_TO_FLASH)
+if(NEO_CODE_TO_FLASH AND NEO_HOST_IRQ_FLASH)
     set_property(TARGET firmware APPEND PROPERTY PICO_TARGET_LINKER_SCRIPT_OVERRIDE_PATHS ${CMAKE_CURRENT_LIST_DIR}/linker)
+elseif(NEO_CODE_TO_FLASH)                # the same, with TinyUSB's host interrupt code in RAM
+    set_property(TARGET firmware APPEND PROPERTY PICO_TARGET_LINKER_SCRIPT_OVERRIDE_PATHS ${CMAKE_CURRENT_LIST_DIR}/linker_hostram)
 else()
     set_property(TARGET firmware APPEND PROPERTY PICO_TARGET_LINKER_SCRIPT_OVERRIDE_PATHS ${CMAKE_CURRENT_LIST_DIR}/linker_ram)
 endif()
@@ -157,8 +159,13 @@ add_custom_target(reset
 
 add_dependencies(upload firmware)
 
-# NEO_RESCUE (bring-up images): the firmware's own watchdog resets, reboots and boot loader
-# calls first switch off the rescue's watchdog (rescue.cpp)
-if(NEO_RESCUE)
-    target_link_options(firmware PRIVATE "LINKER:--wrap=rom_reset_usb_boot" "LINKER:--wrap=watchdog_enable" "LINKER:--wrap=watchdog_reboot")
+# NEO_SELFHEAL, NEO_RESCUE (rescue.cpp): the firmware's own watchdog resets, reboots and boot
+# loader calls first switch off the watch; panics are caught; TinyUSB's class drivers and
+# control requests leave marks of how far the USB start got
+if(NEO_SELFHEAL OR NEO_RESCUE)
+    target_link_options(firmware PRIVATE "LINKER:--wrap=rom_reset_usb_boot" "LINKER:--wrap=watchdog_enable"
+        "LINKER:--wrap=watchdog_reboot" "LINKER:--wrap=panic" "LINKER:--wrap=hcd_setup_send"
+        "LINKER:--wrap=hub_open" "LINKER:--wrap=hidh_open" "LINKER:--wrap=cdch_open" "LINKER:--wrap=msch_open"
+        "LINKER:--wrap=hub_set_config" "LINKER:--wrap=hidh_set_config" "LINKER:--wrap=cdch_set_config"
+        "LINKER:--wrap=msch_set_config")
 endif()

@@ -108,10 +108,17 @@ GROUP 1 System
         Tells which build of the firmware this is, and how much room it has, by Parameter:0 (all values low byte first).
         0: the store's size in bytes in Parameters:0..3, the build switches in Parameters:4,5 (bit 0 own strtod, 1 FatFs
         tiny, 2 sound code in flash, 3 code to flash, 4 simple heap, 5 sound over HDMI, 6 PC link overlay, 7 USB sticks
-        mounted outside the USB callbacks, 12 the USB port is a PC link now, 15 the emulator), and the heap left after
+        mounted outside the USB callbacks, 8 a failed start restarts the board, 12 the USB port is a PC link now, 15 the
+        emulator), and the heap left after
         start in Parameters:6,7. 1: the deepest the stacks have been, in bytes: core 0's in Parameters:0,1 and its size in
         Parameters:2,3, core 1's in Parameters:4,5 and its size in Parameters:6,7 (more than the size: it went into the
         spare memory below). 2: DVI line buffers, UART and USB serial adapter receive buffers in 256 bytes, FatFs drives,
         timer pool entries, USB stick logical units, USB serial device and adapter FIFOs in 16 bytes, in Parameters:0..7.
+        3..5: why the board restarted before this start, if it did (all 0 if not). 3: the cause in Parameters:0 (1 hard
+        fault, 2 watchdog, 3 core 0 hung, 4 panic), Parameters:1 bit 0 the core, bit 1 after the program had started, bit
+        7 built in, the failed starts in a row in Parameters:2, Parameters:3 1 while this start is still watched, and the
+        last mark in Parameters:4..7 (two bytes the stage gives, then the USB device address, then the stage). 4: the pc in
+        Parameters:0..3 and lr in Parameters:4..7 (for a panic: its text's address and its caller). 5: the marked USB
+        device's VID (Parameters:2,3) and PID (Parameters:0,1), and the last USB control request in Parameters:4..7.
         The emulator gives 0 for what it does not have. Sets the error flag for any other number.
         

@@ -215,7 +215,7 @@ void PCLInitialise(void) {
 #if NEO_BOOT_TRACE
     CONWrite('2');
 #endif
-    RESCUEMark(8);tusb_rhport_init(0,&device);RESCUEMark(9);
+    RESCUEMark(RS_DEVICE);tusb_rhport_init(0,&device);RESCUEMark(RS_DEVICE_UP);
 #if NEO_BOOT_TRACE
     CONWrite('3');
 #endif
@@ -230,11 +230,11 @@ void PCLInitialise(void) {
         while (!tud_mounted() && !time_reached(until)) tud_task();
         if (!tud_mounted()) reset_usb_boot(0,0);                                // A PC, but it could not set us
                                                                                 // up: let it flash us instead.
-        RESCUEMark(10);CONWriteString("PC link\r");
+        RESCUEMark(RS_PCLINK);CONWriteString("PC link\r");
     } else {
         tud_deinit(0);                                                          // No PC: the usual USB host
         _PCLOverlay(false);                                                     // (the device side is gone)
-        tusb_rhport_init(0,&host);RESCUEMark(11);
+        tusb_rhport_init(0,&host);RESCUEMark(RS_HOST);
     }
 }
 
@@ -380,6 +380,7 @@ static bool _PCLWait(bool (*done)(void),uint32_t ms) {
         if (time_reached(until) || !tud_cdc_connected()) return false;
         tud_task();
         _PCLProcessInput(true);
+        RESCUEPoll();                                                           // (a wait with a limit)
     }
     return true;
 }
@@ -409,6 +410,7 @@ uint32_t PCLDiskSize(void) {
         while (diskSize < 0 && !time_reached(until)) {                          // Listen, port open or not
             tud_task();
             _PCLProcessInput(true);
+            RESCUEPoll();
         }
     }
     return (diskSize > 0) ? (uint32_t)diskSize : 0;

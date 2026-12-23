@@ -60,6 +60,7 @@ static void _USBSService(void) {
 // ***************************************************************************************
 
 void tuh_cdc_mount_cb(uint8_t idx) {
+	RESCUEMarkDev(RS_CDC_MOUNT,0,idx);
 	if (cdcIndex < 0) {
 		cdcIndex = idx;
 		USBSReset();

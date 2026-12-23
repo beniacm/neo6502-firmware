@@ -59,6 +59,7 @@ static void _BLDSet16(uint8_t *p,uint32_t v) {
 //      1: core 0 stack used (0,1) and size (2,3), core 1 used (4,5) and size (6,7)
 //      2: line buffers, UART and USB serial receive /256, drives, timers, LUNs,
 //         CDC device and adapter FIFOs /16
+//      3..5: the last restart (rescue.cpp)
 //
 bool BLDInformation(uint8_t which,uint8_t *p) {
     switch(which) {
@@ -67,7 +68,8 @@ bool BLDInformation(uint8_t which,uint8_t *p) {
             p[0] = s & 0xFF;p[1] = (s >> 8) & 0xFF;p[2] = (s >> 16) & 0xFF;p[3] = s >> 24;
             uint16_t m = (NEO_OWN_STRTOD << 0) | (NEO_FS_TINY << 1) | (NEO_SOUND_IN_FLASH << 2) |
                          (NEO_CODE_TO_FLASH << 3) | (NEO_SIMPLE_HEAP << 4) | (NEO_HDMI_SOUND << 5) |
-                         (NEO_PCL_OVERLAY << 6) | (NEO_DEFER_MOUNT << 7) | ((PCLIsActive() ? 1 : 0) << 12);
+                         (NEO_PCL_OVERLAY << 6) | (NEO_DEFER_MOUNT << 7) | (NEO_SELFHEAL << 8) |
+                         ((PCLIsActive() ? 1 : 0) << 12);
             _BLDSet16(p+4,m);
             size_t h = NEOHeapLeft();
             _BLDSet16(p+6,h > 0xFFFF ? 0xFFFF : h);
@@ -84,6 +86,8 @@ bool BLDInformation(uint8_t which,uint8_t *p) {
             p[4] = PICO_TIME_DEFAULT_ALARM_POOL_MAX_TIMERS;p[5] = NEO_MSC_MAXLUN;
             p[6] = NEO_CDC_BUFSIZE / 16;p[7] = NEO_CDCH_BUFSIZE / 16;
             return true;
+        case 3: case 4: case 5:                                                 // Why the last start
+            return RESCUEInformation(which,p);                                  // restarted (rescue.cpp)
     }
     return false;
 }

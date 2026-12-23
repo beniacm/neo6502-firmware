@@ -64,8 +64,10 @@ void STOSynchronise(void) {
         return;
     }
     CONWriteString("USB Storage\r");
-    uint16_t timeOut = 2000;
-    while (!msc_inquiry_complete && timeOut > 0) {
+    RESCUEMark(RS_STORE_WAIT);
+    uint16_t timeOut = 2000;                                                    // 2000 polls, and at most 3 s
+    uint64_t until = time_us_64() + 3000000ull;                                 // however long a poll takes
+    while (!msc_inquiry_complete && timeOut > 0 && time_us_64() < until) {
         KBDSync();
         sleep_us(1000);
         timeOut--;
@@ -91,6 +93,7 @@ static bool mounting = false;
 #endif
 
 bool inquiry_complete_cb(uint8_t dev_addr, tuh_msc_complete_data_t const *cb_data) {
+    RESCUEMarkDev(RS_MSC_INQUIRY,dev_addr,cb_data->csw->status);
     if (cb_data->csw->status != 0) {
         //CONWriteString("MSC SCSI inquiry failed\r\n");
         return false;
@@ -137,7 +140,9 @@ static void _STOMount(uint8_t dev_addr) {
 #if NEO_BOOT_TRACE
     CONWriteString("[mount");
 #endif
+    RESCUEMarkDev(RS_MOUNT,dev_addr,vol);
     FRESULT result = f_mount(&msc_fatfs_volumes[vol], drive_path, 1);
+    RESCUEMarkDev(RS_MOUNT_DONE,dev_addr,result);
 #if NEO_BOOT_TRACE
     CONWriteString(" %d]\r",(int)result);
 #endif
@@ -169,6 +174,7 @@ static void _STOMount(uint8_t dev_addr) {
 
 void tuh_msc_mount_cb(uint8_t dev_addr) {
     uint8_t const lun = 0;
+    RESCUEMarkDev(RS_MSC_MOUNT,dev_addr,0);
     //CONWriteString("MSC mounted, inquiring\r\n");
     tuh_msc_inquiry(dev_addr, lun, &msc_inquiry_resp, inquiry_complete_cb, 0);
 }
@@ -209,6 +215,9 @@ static void wait_for_disk_io(BYTE pdrv) {
 #endif
     while (msc_volume_busy[pdrv] && tuh_msc_mounted(msc_volume_dev_addr[pdrv])) {  // Give up if unplugged.
         tuh_task();
+#if NEO_STICK_TIMEOUT > 0
+        RESCUEPoll();                                                           // (a wait with a limit)
+#endif
 #if NEO_STICK_TIMEOUT > 0
         if (msc_volume_busy[pdrv] && time_us_64() > until) {
             uint16_t vid = 0,pid = 0;
