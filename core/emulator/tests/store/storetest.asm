@@ -463,19 +463,26 @@ start   sei
 +       jsr okz             ; check 49: no tables written on the 320x240 screen
 
 ; ---- 10. mode 7: each frame the firmware builds its colour table in the top 16 KB of the
-;      video RAM (60416..76799). Fill 39936..76799 with $11 and see what is written.
+;      video RAM (60416..76799). Fill 39936..76799 with $11 and see what is written. The
+;      table's bytes are the firmware's (TMDS symbols; the emulator writes $5A): what is
+;      checked is that it is written, and the same again after a program wrote over it.
         jsr fill11
         ldx #7
         jsr mode
         jsr frames
-        lda #$5a
-        sta val
         lda #<60416
         ldx #>60416
         ldy #16384/256
-        jsr scanv
-        lda same
-        jsr okz             ; check 50: the table, every byte
+        jsr sumv
+        lda sum
+        sta sum1
+        lda sum+1
+        sta sum1+1
+        lda n11+1           ; fewer than 4096 of the 16384 bytes still $11
+        cmp #$10
+        bcs +
+        lda #0
++       jsr okz             ; check 50: the table is written
         lda #<39936
         ldx #>39936
         ldy #20480/256
@@ -484,27 +491,31 @@ start   sei
         jsr okz             ; check 51: below it left
         jsr fill11          ; a program writes over it: the next frames write it again
         jsr frames
-        lda #$5a
-        sta val
         lda #<60416
         ldx #>60416
         ldy #16384/256
-        jsr scanv
-        lda same
-        jsr okz             ; check 52: written again
+        jsr sumv
+        ldx #1
+        lda sum
+        cmp sum1
+        bne +
+        lda sum+1
+        cmp sum1+1
+        bne +
+        ldx #0
++       txa
+        jsr okz             ; check 52: written again, the same
         lda #0              ; off: the 320x240 screen
         sta PAR+0
         sta PAR+1
         #api 5,68
         jsr fill11
         jsr frames
-        lda #$5a
-        sta val
         lda #<60416
         ldx #>60416
         ldy #16384/256
-        jsr scanv
-        lda diff
+        jsr scan
+        lda same
         jsr okz             ; check 53: not after mode 7 has ended
 
 ; ---- 11. API 1,14: the build. Part 0: the store's size, the same as range 0 says;
@@ -525,6 +536,29 @@ start   sei
         lda ERR
         eor #1
 +       jsr okz             ; check 54: build information
+
+; ---- the build (API 1,14 parts 0, 1, 2) into RAW+$C0, saved with the log: on the board
+;      the stacks' depth so far and the heap left (check.py shows them)
+        ldx #0
+bild    stx PAR+0
+        #api 1,14
+        txa
+        asl a
+        asl a
+        asl a
+        tay
+        phx
+        ldx #0
+-       lda PAR,x
+        sta RAW+$c0,y
+        iny
+        inx
+        cpx #8
+        bne -
+        plx
+        inx
+        cpx #3
+        bne bild
 
 ; ---- done: save the log and reset
         lda #<fname
@@ -695,6 +729,52 @@ diff    .byte 0
 val     .byte $11
 nsame   .byte 0             ; 1: a byte was $11
 ndiff   .byte 0             ; 1: a byte was not
+
+; ---- sumv: Y pages of the store from (X:A, bank 0): sum = the bytes added (16 bits),
+;      n11 = how many are $11
+sumv    sta sa
+        stx sa+1
+        stz sa+2
+        sty np
+        stz sum
+        stz sum+1
+        stz n11
+        stz n11+1
+-       lda #<$7000
+        sta PAR+0
+        lda #>$7000
+        sta PAR+1
+        lda sa
+        sta PAR+2
+        lda sa+1
+        sta PAR+3
+        lda sa+2
+        sta PAR+4
+        stz PAR+5
+        lda #1
+        sta PAR+6
+        #api 12,8
+        ldy #0
+sumb    lda $7000,y
+        cmp #$11
+        bne +
+        inc n11
+        bne +
+        inc n11+1
++       clc
+        adc sum
+        sta sum
+        bcc +
+        inc sum+1
++       iny
+        bne sumb
+        inc sa+1
+        dec np
+        bne -
+        rts
+sum     .word 0
+sum1    .word 0
+n11     .word 0
 
 ; ---- getrange A: log entry $80+A, error, then the 8 bytes at RAW+8*n (n = entry count)
 getrange   pha
