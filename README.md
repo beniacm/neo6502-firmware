@@ -29,7 +29,7 @@ has not been made to happen yet.
 |---|---|---|
 | Without the C++ library's exception code (file names and file copies need no heap), string to number without the heap, the heap used only by the display at start, code that need not be in RAM moved to flash, smaller buffers: the flash image went from 277,460 bytes (7c031e65) to 200,156, and the RAM freed is what holds the 128 KB store. The USB work below has taken some of it back (about 212,000 bytes now) | the commit messages of f7fe7dd8 and 1f80ad62 | board |
 | **Build switches** (`NEO_*`): each RAM saving can be set back to find a fault, e.g. the store size, the PC link overlay, the heap, code to flash, HDMI sound, where TinyUSB's host interrupt code is | `core/firmware/CMakeLists.txt` | the defaults on the board |
-| **Build information** (system function 14): the store size, the build switches, the heap left, the deepest each core's stack has been, buffer sizes; and, parts 3-29, why the board last restarted, the last 8 starts, the USB host's counts | `config/system/group1_system.inc` | board (352 bytes of heap left after start; core 0's stack at most 1,060 of 2,048 bytes in the build before) |
+| **Build information** (system function 14): the store size, the build switches, the heap left, the deepest each core's stack has been, buffer sizes; and, parts 3-31, why the board last restarted, the last 8 starts, the USB host's counts | `config/system/group1_system.inc` | board (352 bytes of heap left after start in the build before this one; core 0's stack at most 1,060 of 2,048 bytes in the build before) |
 
 ### A start that does not hang, USB that comes back
 
@@ -61,7 +61,7 @@ has not been made to happen yet.
 
 `devtools/build.sh` ([devtools/README.md](devtools/README.md) has the dependencies and their versions)
 gives the configuration that ran on the board: the 128 KB store, TinyUSB's host
-interrupt code in RAM as TinyUSB has it, and a 512 byte UART receive buffer. The host interrupt
+interrupt code in RAM as TinyUSB has it, and a 1,024 byte UART receive buffer. The host interrupt
 code stays in RAM because that is how it ran there, and because from flash a host interrupt can take
 longer, which would widen the window in which the endpoint switch above can meet a SETUP; the RAM it
 takes is why the UART buffer is smaller. Other images:
@@ -75,13 +75,16 @@ takes is why the UART buffer is smaller. Other images:
 
 - `make firmware` and `make release` build both images (`firmware_usb.uf2`, 128 KB store, and
   `firmware_sd.uf2`, 122 KB store) with these defaults.
-- The RAM is nearly all used: the linker leaves 540 bytes (both variants) more than the 12,032 bytes the
-  firmware needs for its heap. 549 bytes of that came from putting the gamepad slots and a 256 byte
-  table of mode 8 into the room below the two cores' stacks (the stacks keep their size; what is left
-  below them is 20 and 36 bytes) and from the keyboard's key state in bytes; the fault injection takes
-  65 of them. Before that the linker left 56 bytes, and the board had 352 bytes of heap left after
-  start; the new figure has not been read on the board yet.
-- The UART (UEXT) receive buffer is 512 bytes instead of 2,048 (as before the fork): about 44 ms of
+- The RAM is nearly all used: the linker leaves 392 bytes (default) or 904 bytes (flash variant) more
+  than the 12,032 bytes the firmware needs for its heap. Before this version it left 56 bytes, and the
+  board had 352 bytes of heap left after start (about 296 more than the link margin; the new figure
+  has not been read on the board yet). What came back: the gamepad slots (192 bytes) and a 256 byte
+  table of mode 8 now sit in the room below the two cores' stacks (the stacks keep their size; 20 and
+  36 bytes are left below them), the keyboard's key state is a byte a key (101), and the string to
+  number conversion works in the two file name buffers, which a name only needs for the call that
+  gave it (364). The fault injection takes 65 of that, the UART buffer's step from 512 to 1,024 bytes
+  512.
+- The UART (UEXT) receive buffer is 1,024 bytes instead of 2,048 (as before the fork): about 89 ms of
   input at 115,200 baud before bytes are lost. The WiFi bridge is not on the UART (it is a USB serial
   adapter, whose buffer is still 2,048 bytes).
 - Not proven yet: that the SETUP guard is what removed the faults (above), the hub port step, stick recovery, the

@@ -35,7 +35,10 @@ typedef struct {
     int n;                                                                      // Words in use
 } BIG;
 
-static BIG bigN,bigD;
+extern uint32_t dspNameStore[];                                                  // The file name buffers
+#define bigN (((BIG *)dspNameStore)[0])                                         // (dispatch.cpp): a name lasts
+#define bigD (((BIG *)dspNameStore)[1])                                         // for its call only, this for
+_Static_assert(2 * sizeof(BIG) <= 512,"the name buffers hold both");             // a maths call
 
 static void _bigSet(BIG *a,uint32_t v) {
     a->w[0] = v;a->n = 1;

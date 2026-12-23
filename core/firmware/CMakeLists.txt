@@ -86,9 +86,9 @@ add_compile_definitions(STORE_SIZE=${NEO_STORE_SIZE_USED})
 #                       in RAM, as TinyUSB has it, the configuration that ran on the board
 #                       (flash reads add time to each host interrupt, so to the window in
 #                       which TinyUSB's endpoint switch can meet a SETUP; rescue.cpp). In RAM
-#                       it takes about 1 KB more, which is why NEO_UART_RX is 512 by default.
+#                       it takes about 1 KB more, which is why NEO_UART_RX is 1024 by default.
 #                       -DNEO_HOST_IRQ_FLASH=ON -DNEO_UART_RX=2048: the flash variant, 2 KB
-#                       UART buffer (heap margin 24 bytes; not run on the board)
+#                       UART buffer (not run on the board)
 #   NEO_SIMPLE_HEAP     the heap only gives (the DVI buffers at start): heap.c
 #   NEO_PCL_OVERLAY     the USB device side (PC link) and the USB host side share RAM: only
 #                       one of them runs after start (sources/linker_pcl, pclink.cpp)
@@ -102,7 +102,7 @@ add_compile_definitions(STORE_SIZE=${NEO_STORE_SIZE_USED})
 #   NEO_HDMI_SOUND      sound over HDMI (0: the API says it cannot be on)
 #   NEO_TMDS_BUFFERS    DVI line buffers, 3 (2: the video core can work one line ahead less)
 #   NEO_UART_RX         UART (UEXT) receive buffer bytes (a power of 2; the API reads from
-#                       it): 512 by default (2048 before, and with NEO_HOST_IRQ_FLASH on)
+#                       it): 1024 by default (2048 before, and with NEO_HOST_IRQ_FLASH on)
 #   NEO_USBS_RX         USB serial adapter receive buffer bytes (a power of 2; the API
 #                       documents up to 2047 bytes buffered)
 # When the start goes wrong (sources/hardware/rescue.cpp):
@@ -133,7 +133,7 @@ set(NEO_STICK_TIMEOUT 3000 CACHE STRING "ms a USB stick transfer may take before
 set(NEO_ALARMS 4 CACHE STRING "SDK timer pool entries")
 set(NEO_MSC_MAXLUN 1 CACHE STRING "USB stick logical units kept")
 set(NEO_TMDS_BUFFERS 3 CACHE STRING "DVI line buffers")
-set(NEO_UART_RX 512 CACHE STRING "UART receive buffer bytes")
+set(NEO_UART_RX 1024 CACHE STRING "UART receive buffer bytes")
 set(NEO_USBS_RX 2048 CACHE STRING "USB serial adapter receive buffer bytes")
 foreach(v NEO_OWN_STRTOD NEO_FS_TINY NEO_SOUND_IN_FLASH NEO_SIMPLE_HEAP NEO_HDMI_SOUND NEO_PCL_OVERLAY NEO_DEFER_MOUNT NEO_CODE_TO_FLASH NEO_STACK_PAINT NEO_BOOT_TRACE NEO_RESCUE NEO_RESET_CLOSE NEO_SELFHEAL NEO_HOST_IRQ_FLASH)
     if(${v})

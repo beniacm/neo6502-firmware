@@ -143,9 +143,12 @@ char *DSPGetString(uint8_t *command,uint8_t paramOffset) {
 
 //
 //		File names: a length-prefixed string in 6502 memory made ASCIIZ, in one of two
-//		buffers used in turn (a call takes two names at most: rename, copy).
+//		buffers used in turn (a call takes two names at most: rename, copy). A name lasts
+//		for the call that took it; between calls the firmware's string to number (strtod.c,
+//		a maths call) works in the same RAM.
 //
-static char nameBuffer[2][DSP_NAME_SIZE] __attribute__((aligned(4)));
+extern "C" { uint32_t dspNameStore[2 * DSP_NAME_SIZE / 4]; }
+#define nameBuffer ((char (*)[DSP_NAME_SIZE])dspNameStore)
 static int nameNext = 0;
 
 uint8_t *DSPNameArea(void) {  													// Both, as one area of 2 x DSP_NAME_SIZE
