@@ -1,7 +1,7 @@
 ; storetest.asm - tests of the unified store functions (group 12, 7..10) on the emulator.
 ; Run: neo storetest.bin@800 cold path:<dir with graphics.gfx> exitonreset
-; On the board: assemble with -D BOARD=1, make it an executable (bin/exec.zip
-; storetest.bin@800 run@800 -ostoretest.neo) and start it as autoexec.neo.
+; On the board: board.sh makes STORETEST.NEO (assembled with -D BOARD=1); start it
+; (or make it autoexec.neo).
 ; Writes STORE.RES (the log below, 256 bytes) and resets. Each check writes one
 ; log entry of 4 bytes: check number, 'P' or 'F', the error byte, a spare byte.
 ; Ranges asked for are logged as entries $80+ with the 8 parameter bytes after them.
