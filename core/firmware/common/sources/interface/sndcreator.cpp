@@ -115,6 +115,10 @@ typedef struct _voice {
 } VOICE;
 
 static VOICE voices[VOICES];
+static uint8_t voicesOn = 0;                                                        // A bit for each voice that is not
+                                                                                    // W_OFF (set with the sample routine
+                                                                                    // shut out): with none, and no song,
+                                                                                    // a sample is only the retro sound
 
 static uint32_t sampleRate = 0;                                                     // 0: not set up yet
 static uint32_t ctlPeriod,ctlCount;                                                 // Samples in a millisecond
@@ -176,6 +180,7 @@ static void _SNDSetup(void) {
     hzStep = (uint32_t)((1ULL << 32) / rate);
     oscTop = (uint32_t)(((uint64_t)2143237 << 24) / rate) >> 16;                    // Note 120 is 8372.02 Hz
     for (int i = 0;i < VOICES;i++) voices[i].wave = W_OFF;
+    voicesOn = 0;
     _SNDSetMaster(masterVolume);
     song.state = 0;
     sampleRate = rate;
@@ -257,7 +262,7 @@ static void RAMFUNC(_SNDSetPitch)(VOICE *v,int32_t pitch) {
 //
 // ***************************************************************************************
 
-static void RAMFUNC(_SNDControl)(VOICE *v) {
+static void RAMFUNC(_SNDControl)(VOICE *v,uint32_t bit) {
     if (v->wave == W_OFF) { v->owner = 0;return; }
     int32_t e = v->env;
     switch (v->envState) {
@@ -274,7 +279,7 @@ static void RAMFUNC(_SNDControl)(VOICE *v) {
             if (e < ENV_END) { e = 0;v->envState = E_DONE; }
             break;
         default:
-            if (v->amp < 8) { v->wave = W_OFF;v->owner = 0;return; }
+            if (v->amp < 8) { v->wave = W_OFF;v->owner = 0;voicesOn &= ~bit;return; }
             break;
     }
     v->env = e;
@@ -437,91 +442,10 @@ static inline int32_t _SNDEdge(const VOICE *v,uint32_t distance) {
     return (y * y) >> 15;
 }
 
-uint32_t RAMFUNC(SNDGetNextSampleStereo)(void) {
-    if (sampleRate == 0) return 0;
-
-    uint32_t c = ctlCount;                                                          // The voices' milliseconds, in turn
-    if ((c & 3) == 0) {
-        if ((c >> 2) < VOICES) _SNDControl(voices + (c >> 2));
-    } else if (c == 1 && song.state == 1) {
-        song.acc += song.tempo;
-        if (song.acc >= 60000) { song.acc -= 60000;_SNGTick(); }
-    }
-    if (++c >= ctlPeriod) c = 0;
-    ctlCount = c;
-
-    int32_t left = 0,right = 0;
-    for (VOICE *v = voices;v < voices+VOICES;v++) {
-        int32_t s;
-        uint32_t ph;
-        switch (v->wave) {
-            case W_PULSE:
-                ph = v->phase + v->step;v->phase = ph;
-                s = (ph < v->duty) ? 32767 : -32767;
-                if (v->inv != 0) {
-                    uint32_t d = ph - v->duty;
-                    if (ph < v->step) s -= _SNDEdge(v,ph);
-                    else if ((uint32_t)(0 - ph) < v->step) s += _SNDEdge(v,0 - ph);
-                    if (d < v->step) s += _SNDEdge(v,d);
-                    else if ((uint32_t)(0 - d) < v->step) s -= _SNDEdge(v,0 - d);
-                }
-                break;
-            case W_SAW:
-                ph = v->phase + v->step;v->phase = ph;
-                s = (int32_t)(ph >> 16) - 32768;
-                if (v->inv != 0) {
-                    if (ph < v->step) s += _SNDEdge(v,ph);
-                    else if ((uint32_t)(0 - ph) < v->step) s -= _SNDEdge(v,0 - ph);
-                }
-                break;
-            case W_TRIANGLE:
-                ph = v->phase + v->step;v->phase = ph;
-                s = ph >> 15;
-                if (s & 0x10000) s = 0x1FFFF - s;
-                s -= 32768;
-                break;
-            case W_NOISE:
-                ph = v->phase + v->step;v->phase = ph;
-                if (ph < v->step) {
-                    uint32_t x = v->lfsr;
-                    x ^= x << 13;x ^= x >> 17;x ^= x << 5;
-                    v->lfsr = x;v->held = (int16_t)x;
-                }
-                s = v->held;
-                break;
-            case W_SAMPLE: {
-                uint32_t pos = v->pos,next = pos + 1;
-                int32_t s0 = v->data[pos],s1;
-                if (next < v->end) s1 = v->data[next];
-                else s1 = (v->loopLen != 0) ? v->data[next - v->loopLen] : s0;
-                s = (s0 << 8) + (((s1 - s0) * (int32_t)v->frac) >> 8);
-                uint32_t f = v->frac + (v->step & 0xFFFF);
-                pos += (v->step >> 16) + (f >> 16);
-                v->frac = f & 0xFFFF;
-                if (pos >= v->end) {
-                    if (v->loopLen == 0) { v->wave = W_OFF;pos = 0; }
-                    else do { pos -= v->loopLen; } while (pos >= v->end);
-                }
-                v->pos = pos;
-                break;
-            }
-            default:
-                continue;
-        }
-        int32_t a = v->amp;
-        a += (v->ampTarget - a) >> 4;                                               // No clicks when it changes
-        v->amp = a;
-        s = (s * a) >> 15;
-        left += s * v->panL;right += s * v->panR;
-    }
-
-    left >>= 8;right >>= 8;                                                         // A full voice in the middle: 16383
-    if (left > mixLimit) left = mixLimit;
-    if (left < -mixLimit) left = -mixLimit;
-    if (right > mixLimit) right = mixLimit;
-    if (right < -mixLimit) right = -mixLimit;
-    left = (left * mixGain) >> 16;right = (right * mixGain) >> 16;
-
+//
+//      The retro sound added, and the sample made
+//
+static inline __attribute__((always_inline)) uint32_t _SNDRetro(int32_t left,int32_t right) {
     int32_t retro = RSDGetSample();                                                 // Retro sound, -127..127
     if (retro != 0) {
         retro *= 256;
@@ -532,6 +456,107 @@ uint32_t RAMFUNC(SNDGetNextSampleStereo)(void) {
         if (right < -32767) right = -32767;
     }
     return (left & 0xFFFF) | ((uint32_t)right << 16);
+}
+
+//
+//      A sample when some voice sounds or a song plays (SNDGetNextSampleStereo has the rest).
+//
+static uint32_t __attribute__((noinline)) RAMFUNC(_SNDSample)(void) {
+    uint32_t c = ctlCount;                                                          // The voices' milliseconds, in turn
+    if ((c & 3) == 0) {
+        if ((c >> 2) < VOICES) _SNDControl(voices + (c >> 2),1u << (c >> 2));
+    } else if (c == 1 && song.state == 1) {
+        song.acc += song.tempo;
+        if (song.acc >= 60000) { song.acc -= 60000;_SNGTick(); }
+    }
+    if (++c >= ctlPeriod) c = 0;
+    ctlCount = c;
+
+    int32_t left = 0,right = 0;
+    if (voicesOn != 0) {                                                            // (none: 0, and no mixing)
+        for (VOICE *v = voices;v < voices+VOICES;v++) {
+            int32_t s;
+            uint32_t ph;
+            switch (v->wave) {
+                case W_PULSE:
+                    ph = v->phase + v->step;v->phase = ph;
+                    s = (ph < v->duty) ? 32767 : -32767;
+                    if (v->inv != 0) {
+                        uint32_t d = ph - v->duty;
+                        if (ph < v->step) s -= _SNDEdge(v,ph);
+                        else if ((uint32_t)(0 - ph) < v->step) s += _SNDEdge(v,0 - ph);
+                        if (d < v->step) s += _SNDEdge(v,d);
+                        else if ((uint32_t)(0 - d) < v->step) s -= _SNDEdge(v,0 - d);
+                    }
+                    break;
+                case W_SAW:
+                    ph = v->phase + v->step;v->phase = ph;
+                    s = (int32_t)(ph >> 16) - 32768;
+                    if (v->inv != 0) {
+                        if (ph < v->step) s += _SNDEdge(v,ph);
+                        else if ((uint32_t)(0 - ph) < v->step) s -= _SNDEdge(v,0 - ph);
+                    }
+                    break;
+                case W_TRIANGLE:
+                    ph = v->phase + v->step;v->phase = ph;
+                    s = ph >> 15;
+                    if (s & 0x10000) s = 0x1FFFF - s;
+                    s -= 32768;
+                    break;
+                case W_NOISE:
+                    ph = v->phase + v->step;v->phase = ph;
+                    if (ph < v->step) {
+                        uint32_t x = v->lfsr;
+                        x ^= x << 13;x ^= x >> 17;x ^= x << 5;
+                        v->lfsr = x;v->held = (int16_t)x;
+                    }
+                    s = v->held;
+                    break;
+                case W_SAMPLE: {
+                    uint32_t pos = v->pos,next = pos + 1;
+                    int32_t s0 = v->data[pos],s1;
+                    if (next < v->end) s1 = v->data[next];
+                    else s1 = (v->loopLen != 0) ? v->data[next - v->loopLen] : s0;
+                    s = (s0 << 8) + (((s1 - s0) * (int32_t)v->frac) >> 8);
+                    uint32_t f = v->frac + (v->step & 0xFFFF);
+                    pos += (v->step >> 16) + (f >> 16);
+                    v->frac = f & 0xFFFF;
+                    if (pos >= v->end) {
+                        if (v->loopLen == 0) { v->wave = W_OFF;pos = 0;voicesOn &= ~(1u << (v - voices)); }
+                        else do { pos -= v->loopLen; } while (pos >= v->end);
+                    }
+                    v->pos = pos;
+                    break;
+                }
+                default:
+                    continue;
+            }
+            int32_t a = v->amp;
+            a += (v->ampTarget - a) >> 4;                                               // No clicks when it changes
+            v->amp = a;
+            s = (s * a) >> 15;
+            left += s * v->panL;right += s * v->panR;
+        }
+
+        left >>= 8;right >>= 8;                                                         // A full voice in the middle: 16383
+        if (left > mixLimit) left = mixLimit;
+        if (left < -mixLimit) left = -mixLimit;
+        if (right > mixLimit) right = mixLimit;
+        if (right < -mixLimit) right = -mixLimit;
+        left = (left * mixGain) >> 16;right = (right * mixGain) >> 16;
+    }
+
+    return _SNDRetro(left,right);
+}
+
+uint32_t RAMFUNC(SNDGetNextSampleStereo)(void) {
+    if (voicesOn != 0 || song.state == 1) return _SNDSample();                      // (both only once set up)
+    if (sampleRate == 0) return 0;
+    uint32_t c = ctlCount;                                                          // Nothing sounds, no song plays:
+    if ((c & 3) == 0 && (c >> 2) < VOICES) voices[c >> 2].owner = 0;                // the voices' milliseconds do only
+    if (++c >= ctlPeriod) c = 0;                                                    // what they do to a voice that is
+    ctlCount = c;                                                                   // off (_SNDControl), and the
+    return _SNDRetro(0,0);                                                          // voices are not mixed
 }
 
 //
@@ -582,6 +607,7 @@ static void _SNDStart(VOICE *v,const uint8_t *inst,int32_t pitch,int volume,int 
     VOICE *n = v;
     memset(n,0,sizeof(*n));
     n->wave = wave;
+    voicesOn |= 1u << (v - voices);
     n->envState = E_ATTACK;
     n->attackStep = attackTable[inst[1] >> 4];
     n->decayK = decayTable[inst[1] & 15];
@@ -637,16 +663,23 @@ static void _SNDRelease(VOICE *v) {
 
 void SNDMuteAllChannels(void) {
     if (sampleRate == 0) _SNDSetup();
+    uint32_t lock = SNDLock();
     song.state = 0;
     for (int i = 0;i < VOICES;i++) {
         tracks[i].pc = 0;
         voices[i].wave = W_OFF;
         voices[i].owner = 0;
     }
+    voicesOn = 0;
+    SNDUnlock(lock);
 }
 
 void SNDVoiceOff(uint8_t voice) {
-    if (voice < VOICES) { voices[voice].wave = W_OFF;voices[voice].owner = 0; }
+    if (voice < VOICES) {
+        uint32_t lock = SNDLock();
+        voices[voice].wave = W_OFF;voices[voice].owner = 0;voicesOn &= ~(1u << voice);
+        SNDUnlock(lock);
+    }
 }
 
 // ***************************************************************************************
