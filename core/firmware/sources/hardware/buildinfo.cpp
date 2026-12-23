@@ -30,12 +30,14 @@ static void _BLDPaint(uint32_t *from,uint32_t *top) {
 }
 
 void __attribute__((noinline)) BLDPaintStack(int core) {
+#if NEO_STACK_PAINT
     if (core == 1) {
         _BLDPaint(&__scratch_x_end__,&__StackOneTop);
     } else {
         uint32_t here;                                                          // Leave 64 bytes below this frame
         _BLDPaint(&__scratch_y_end__,(uint32_t *)(((uintptr_t)&here - 64) & ~3u));
     }
+#endif
 }
 
 //

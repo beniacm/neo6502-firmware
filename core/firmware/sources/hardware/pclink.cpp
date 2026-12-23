@@ -203,13 +203,27 @@ static void _PCLOverlay(bool device) {
 static void _PCLOverlay(bool device) {}
 #endif
 
+extern "C" size_t NEOHeapLeft(void);
+
 void PCLInitialise(void) {
     const tusb_rhport_init_t device = { .role = TUSB_ROLE_DEVICE,.speed = TUSB_SPEED_FULL };
     const tusb_rhport_init_t host = { .role = TUSB_ROLE_HOST,.speed = TUSB_SPEED_FULL };
+#if NEO_BOOT_TRACE
+    CONWriteString("[heap %u] 1",(unsigned)NEOHeapLeft());                      // Marks: where a start stops
+#endif
     _PCLOverlay(true);
+#if NEO_BOOT_TRACE
+    CONWrite('2');
+#endif
     tusb_rhport_init(0,&device);
+#if NEO_BOOT_TRACE
+    CONWrite('3');
+#endif
     absolute_time_t until = make_timeout_time_ms(1000);                         // A PC talks within a second
     while (!tud_connected() && !time_reached(until)) tud_task();
+#if NEO_BOOT_TRACE
+    CONWrite(tud_connected() ? '4' : '5');CONWrite('\r');
+#endif
     if (tud_connected()) {
         pclActive = true;
         until = make_timeout_time_ms(3000);                                     // Let it finish enumerating
