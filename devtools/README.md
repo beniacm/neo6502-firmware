@@ -9,6 +9,7 @@ and its binutils), `cmake`, `make`, `python3` and `64tass` on the PATH.
 | `ramfig.py ELF` | RAM and flash figures of a build: `heap_left` minus 12,032 is the margin the firmware has |
 | `stackrun.sh ELF ROOT...` | the worst stack depth from each root (`main`, an interrupt handler, ...), with the firmware's indirect calls (driver tables, callbacks) resolved; uses `stackan.py` and `taken.py` |
 | `boardtest.py TEST...` | the recovery paths on the board, made to run by the fault injection (system function 15), over the WiFi remote: each test PASS or FAIL with what it read; `boardtest.py soak N` for N restarts counted by outcome (below) |
+| `speed.fs` (Tali Forth 2, on the board: `fload speed.fs  speeds`) | the 6502's speed (system function 13 against the 100 Hz timer) and the sound interrupt's mean and longest time (sound function 16) in twelve states: four screens (console, 80 x 60 text in mode 8, mode 9 empty, mode 9 with 128 objects) times three sounds (off, a four voice song, eight held voices); a table at the end, one line a state, about 45 s |
 | `readrec.py FILE` | decodes the record a `NEO_RESCUE` image leaves when its start fails (saved with `picotool save -r 0x2003ff00 0x2003ff40 FILE`) |
 | `../core/emulator/tests/store/run.sh` | the store tests on the emulator |
 | `../core/emulator/tests/store/board.sh` | the store test for the board (`STORETEST.NEO`; its result file is checked with `check.py`) |
