@@ -25,7 +25,7 @@ extern "C" size_t NEOHeapLeft(void);
 //      Paint a stack's free words, from its bank's code up to "top" (core 1's before it is
 //      started, core 0's below the caller's frame).
 //
-static void _BLDPaint(uint32_t *from,uint32_t *top) {
+static void __attribute__((unused)) _BLDPaint(uint32_t *from,uint32_t *top) {
     while (from < top) *from++ = STACK_PAINT;
 }
 
