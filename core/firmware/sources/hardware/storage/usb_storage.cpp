@@ -25,6 +25,7 @@ static FATFS msc_fatfs_volumes[FF_VOLUMES];
 static volatile bool msc_volume_busy[FF_VOLUMES];
 static volatile bool msc_volume_ok[FF_VOLUMES];                                 // Last transfer succeeded
 static uint8_t msc_volume_dev_addr[FF_VOLUMES];                                 // USB device on each drive, 0 = free
+static volatile bool msc_volume_dead[FF_VOLUMES];                               // Gave no answer: left out until unplugged
 static scsi_inquiry_resp_t msc_inquiry_resp;
 bool msc_inquiry_complete = false;
 
@@ -130,9 +131,16 @@ static void _STOMount(uint8_t dev_addr) {
         return;
     }
     msc_volume_dev_addr[vol] = dev_addr;                                        // Claim it before mounting (disk_ functions use it)
+    msc_volume_dead[vol] = false;
     char drive_path[3] = "0:";
     drive_path[0] += vol;
+#if NEO_BOOT_TRACE
+    CONWriteString("[mount");
+#endif
     FRESULT result = f_mount(&msc_fatfs_volumes[vol], drive_path, 1);
+#if NEO_BOOT_TRACE
+    CONWriteString(" %d]\r",(int)result);
+#endif
     if (result != FR_OK) {
         // CONWriteString("MSC filesystem mount failed\r\n");
         msc_volume_dev_addr[vol] = 0;
@@ -176,6 +184,8 @@ void tuh_msc_umount_cb(uint8_t dev_addr) {
             f_unmount(drive_path);
             msc_volume_dev_addr[vol] = 0;
             msc_volume_busy[vol] = false;                                       // Stop any wait for a transfer.
+            msc_volume_dead[vol] = false;                                       // (TinyUSB's MSC state is cleared
+                                                                                // too: a replug starts afresh)
         }
     }
 }
@@ -186,9 +196,28 @@ void tuh_msc_umount_cb(uint8_t dev_addr) {
 //
 // ***************************************************************************************
 
+//
+//      NEO_STICK_TIMEOUT (ms, 0: wait for ever, as before): a transfer that has not ended
+//      by then is given up. TinyUSB does not call back when the command stage of a transfer
+//      fails, so without this the firmware waited for good (at start: frozen after "USB Key
+//      found"). The stick is then left out, its drive reports not ready (file calls fail at
+//      once), until it is unplugged; plugged in again it is set up afresh.
+//
 static void wait_for_disk_io(BYTE pdrv) {
+#if NEO_STICK_TIMEOUT > 0
+    uint64_t until = time_us_64() + (uint64_t)NEO_STICK_TIMEOUT * 1000;
+#endif
     while (msc_volume_busy[pdrv] && tuh_msc_mounted(msc_volume_dev_addr[pdrv])) {  // Give up if unplugged.
         tuh_task();
+#if NEO_STICK_TIMEOUT > 0
+        if (msc_volume_busy[pdrv] && time_us_64() > until) {
+            uint16_t vid = 0,pid = 0;
+            tuh_vid_pid_get(msc_volume_dev_addr[pdrv],&vid,&pid);
+            msc_volume_dead[pdrv] = true;
+            CONWriteString("USB Key %04x %04x: no answer, left out\r",vid,pid);
+            return;
+        }
+#endif
     }
 }
 
@@ -211,17 +240,18 @@ static DRESULT disk_transfer_result(BYTE pdrv, bool submitted) {
 DSTATUS disk_status(BYTE pdrv) {
     if (PCLIsActive()) return (pdrv == 0 && pcl_disk) ? 0 : STA_NODISK;
     if (pdrv >= FF_VOLUMES || msc_volume_dev_addr[pdrv] == 0) return STA_NODISK;
+    if (msc_volume_dead[pdrv]) return STA_NOINIT;
     return tuh_msc_mounted(msc_volume_dev_addr[pdrv]) ? 0 : STA_NODISK;
 }
 
 DSTATUS disk_initialize(BYTE pdrv) {
-    (void)(pdrv);
-    return 0;
+    return (pdrv < FF_VOLUMES && msc_volume_dead[pdrv] && !PCLIsActive()) ? STA_NOINIT : 0;
 }
 
 DRESULT disk_read(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count) {
     if (pdrv >= FF_VOLUMES) return RES_PARERR;
     if (PCLIsActive()) return (pdrv == 0 && pcl_disk && PCLDiskRead(buff, sector, count)) ? RES_OK : RES_ERROR;
+    if (msc_volume_dead[pdrv]) return RES_NOTRDY;
     uint8_t const dev_addr = msc_volume_dev_addr[pdrv];
     uint8_t const lun = 0;
     msc_volume_busy[pdrv] = true;msc_volume_ok[pdrv] = false;
@@ -232,6 +262,7 @@ DRESULT disk_read(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count) {
 DRESULT disk_write(BYTE pdrv, const BYTE *buff, LBA_t sector, UINT count) {
     if (pdrv >= FF_VOLUMES) return RES_PARERR;
     if (PCLIsActive()) return (pdrv == 0 && pcl_disk && PCLDiskWrite(buff, sector, count)) ? RES_OK : RES_ERROR;
+    if (msc_volume_dead[pdrv]) return RES_NOTRDY;
     uint8_t const dev_addr = msc_volume_dev_addr[pdrv];
     uint8_t const lun = 0;
     msc_volume_busy[pdrv] = true;msc_volume_ok[pdrv] = false;

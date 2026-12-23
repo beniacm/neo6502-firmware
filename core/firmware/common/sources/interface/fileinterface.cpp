@@ -53,7 +53,18 @@ void FIODirectory(const char *subString) {
 //
 // ***************************************************************************************
 
+#if defined(NEO_BOOT_TRACE) && NEO_BOOT_TRACE
+static uint8_t _FIOReadFile(const char * fileName,uint16_t loadAddress,uint8_t *commandPtr);
+uint8_t FIOReadFile(const char * fileName,uint16_t loadAddress,uint8_t *commandPtr) {  // Marks on the screen
+	CONWriteString("[load %s",fileName);
+	uint8_t e = _FIOReadFile(fileName,loadAddress,commandPtr);
+	CONWriteString(" %d]\r",(int)e);
+	return e;
+}
+static uint8_t _FIOReadFile(const char * fileName,uint16_t loadAddress,uint8_t *commandPtr) {
+#else
 uint8_t FIOReadFile(const char * fileName,uint16_t loadAddress,uint8_t *commandPtr) {
+#endif
 	STOInitialise();
 	DEBUGLOG("Trying to read header for %s\n",fileName);	
 	uint8_t *header = commandPtr+4;  												// Header goes here.

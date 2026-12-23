@@ -32,6 +32,8 @@
 
 static short lastReport[KBD_MAX_KEYCODE] = { 0 };                               // state at last HID report.
 
+static volatile bool resetWanted = false;                                       // Ctrl+Alt+AltGr seen
+
 static void usbProcessReport(uint8_t const *report) {
 
     for (int i = 0;i < KBD_MAX_KEYCODE;i++) lastReport[i] = -lastReport[i];     // So if -ve was present last time.
@@ -42,9 +44,9 @@ static void usbProcessReport(uint8_t const *report) {
         }
         // if (key == KEY_102ND) key = KEY_BACKSLASH;                           // Non US /| mapped.
 
-        if ((report[0] & REBOOT_KEYS) == REBOOT_KEYS) {                         // Ctrl+Alt+AltGr
-            ResetSystem();
-        }
+        if ((report[0] & REBOOT_KEYS) == REBOOT_KEYS) {                         // Ctrl+Alt+AltGr: reset, from
+            resetWanted = true;                                                 // KBDSync (closing the files
+        }                                                                       // uses USB: not in this callback)
         
         if (key != 0 && key < KBD_MAX_KEYCODE) {                                // If key is down, and not too high.
             if (lastReport[key] == 0) KBDEvent(1,key,report[0]);                // It wasn't down before so key press.
@@ -194,6 +196,7 @@ void __time_critical_func(KBDSync)(void) {
     } else {
       if (tuh_task_event_ready()) tuh_task_ext(0, false);
       STOPoll();                                                                // A stick to mount, outside the callbacks
+      if (resetWanted) ResetSystem();
     }
     
     KBDCheckTimer();

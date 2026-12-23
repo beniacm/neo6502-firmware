@@ -89,12 +89,14 @@ option(NEO_DEFER_MOUNT "Mount USB sticks outside TinyUSB's callbacks" ON)
 option(NEO_STACK_PAINT "Fill the stacks at start, for API 1,14's stack depth" ON)
 option(NEO_BOOT_TRACE "Marks on the screen as USB starts (to find a stop)" OFF)
 option(NEO_RESCUE "Bring-up image: a start that fails goes back to the USB boot loader" OFF)
+option(NEO_RESET_CLOSE "A reset (system function 7, Ctrl+Alt+AltGr) closes the open files first" ON)
+set(NEO_STICK_TIMEOUT 3000 CACHE STRING "ms a USB stick transfer may take before the stick is left out (0: for ever)")
 set(NEO_ALARMS 4 CACHE STRING "SDK timer pool entries")
 set(NEO_MSC_MAXLUN 1 CACHE STRING "USB stick logical units kept")
 set(NEO_TMDS_BUFFERS 3 CACHE STRING "DVI line buffers")
 set(NEO_UART_RX 2048 CACHE STRING "UART receive buffer bytes")
 set(NEO_USBS_RX 2048 CACHE STRING "USB serial adapter receive buffer bytes")
-foreach(v NEO_OWN_STRTOD NEO_FS_TINY NEO_SOUND_IN_FLASH NEO_SIMPLE_HEAP NEO_HDMI_SOUND NEO_PCL_OVERLAY NEO_DEFER_MOUNT NEO_CODE_TO_FLASH NEO_STACK_PAINT NEO_BOOT_TRACE NEO_RESCUE)
+foreach(v NEO_OWN_STRTOD NEO_FS_TINY NEO_SOUND_IN_FLASH NEO_SIMPLE_HEAP NEO_HDMI_SOUND NEO_PCL_OVERLAY NEO_DEFER_MOUNT NEO_CODE_TO_FLASH NEO_STACK_PAINT NEO_BOOT_TRACE NEO_RESCUE NEO_RESET_CLOSE)
     if(${v})
         add_compile_definitions(${v}=1)
     else()
@@ -103,7 +105,8 @@ foreach(v NEO_OWN_STRTOD NEO_FS_TINY NEO_SOUND_IN_FLASH NEO_SIMPLE_HEAP NEO_HDMI
 endforeach()
 add_compile_definitions(NEO_FS_VOLUMES=${NEO_FS_VOLUMES} NEO_CDC_BUFSIZE=${NEO_CDC_BUFSIZE} NEO_CDCH_BUFSIZE=${NEO_CDCH_BUFSIZE}
     DVI_N_TMDS_BUFFERS=${NEO_TMDS_BUFFERS} NEO_UART_RX=${NEO_UART_RX} NEO_USBS_RX=${NEO_USBS_RX}
-    PICO_TIME_DEFAULT_ALARM_POOL_MAX_TIMERS=${NEO_ALARMS} NEO_MSC_MAXLUN=${NEO_MSC_MAXLUN})
+    PICO_TIME_DEFAULT_ALARM_POOL_MAX_TIMERS=${NEO_ALARMS} NEO_MSC_MAXLUN=${NEO_MSC_MAXLUN}
+    NEO_STICK_TIMEOUT=${NEO_STICK_TIMEOUT})
 
 # To change the default serial config for all apps, pass e.g.
 #   cmake -DDVI_DEFAULT_SERIAL_CONFIG=pimoroni_demo_hdmi_cfg ..
