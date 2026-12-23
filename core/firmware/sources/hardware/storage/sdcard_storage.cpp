@@ -40,6 +40,9 @@ void STOSynchronise(void) {
 void STOPoll(void) {
 }
 
+void STOFlush(void) {
+}
+
 // Hardware Configuration of SPI "objects"
 // Note: multiple SD cards can be driven by one SPI if they use different slave
 // selects.

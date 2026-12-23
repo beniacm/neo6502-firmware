@@ -16,6 +16,7 @@
 void STOInitialise(void);
 void STOSynchronise(void);
 void STOPoll(void);																// Work kept from USB callbacks
+void STOFlush(void);																// Before a reset: the sticks write their caches
 
 void LOGDrawLogo(void);
 

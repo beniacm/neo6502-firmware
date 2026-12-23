@@ -20,6 +20,9 @@
 #define USBS_TIMEOUT_MS 		(250)  											// Give up writing after
 
 static int cdcIndex = -1;  														// TinyUSB CDC index, -1 = none
+static cdc_line_coding_t lastCoding;  											// What the program set, set
+static bool haveCoding = false;  												// again when the adapter is
+static int32_t lastLines = -1;  												// found again (a USB recovery)
 static uint8_t rxBuffer[USBS_RX_BUFFER_SIZE];
 static volatile uint16_t writeAddress,readAddress;
 
@@ -59,11 +62,20 @@ static void _USBSService(void) {
 //
 // ***************************************************************************************
 
+static void _USBSAgainDone(tuh_xfer_t *x) { (void)x; }
+
+static void _USBSAgainLines(tuh_xfer_t *x) {
+	(void)x;
+	if (lastLines >= 0 && cdcIndex >= 0) tuh_cdc_set_control_line_state(cdcIndex,(uint16_t)lastLines,_USBSAgainDone,0);
+}
+
 void tuh_cdc_mount_cb(uint8_t idx) {
 	RESCUEMarkDev(RS_CDC_MOUNT,0,idx);
 	if (cdcIndex < 0) {
 		cdcIndex = idx;
 		USBSReset();
+		if (haveCoding) tuh_cdc_set_line_coding(idx,&lastCoding,_USBSAgainLines,0);
+		else _USBSAgainLines(NULL);
 	}
 }
 
@@ -93,16 +105,36 @@ void USBSGetID(uint16_t *vid,uint16_t *pid) {
 	}
 }
 
+//
+//		Control requests to the adapter wait 1 s at most (TinyUSB's own wait has no limit).
+//
+static volatile int8_t ctrlResult;
+static uintptr_t ctrlNumber = 0;
+
+static void _USBSCtrlDone(tuh_xfer_t *x) {
+	if (x->user_data == ctrlNumber) ctrlResult = (x->result == XFER_RESULT_SUCCESS) ? 1 : 0;
+}
+
+static bool _USBSCtrlWait(void) {
+	uint64_t until = time_us_64() + 1000000;
+	while (ctrlResult < 0 && time_us_64() < until) { tuh_task();RESCUEPoll(); }
+	return ctrlResult == 1;
+}
+
 bool USBSSetFormat(uint32_t baudRate,uint32_t protocol) {
 	if (!USBSIsConnected() || protocol != 0) return false;
 	cdc_line_coding_t coding = { baudRate, CDC_LINE_CODING_STOP_BITS_1, CDC_LINE_CODING_PARITY_NONE, 8 };
-	return tuh_cdc_set_line_coding(cdcIndex,&coding,NULL,0);  					// NULL callback : blocking
+	lastCoding = coding;haveCoding = true;
+	ctrlResult = -1;
+	return tuh_cdc_set_line_coding(cdcIndex,&coding,_USBSCtrlDone,++ctrlNumber) && _USBSCtrlWait();
 }
 
 bool USBSSetControlLines(bool dtr,bool rts) {
 	if (!USBSIsConnected()) return false;
 	uint16_t state = (dtr ? CDC_CONTROL_LINE_STATE_DTR : 0) | (rts ? CDC_CONTROL_LINE_STATE_RTS : 0);
-	return tuh_cdc_set_control_line_state(cdcIndex,state,NULL,0);
+	lastLines = state;
+	ctrlResult = -1;
+	return tuh_cdc_set_control_line_state(cdcIndex,state,_USBSCtrlDone,++ctrlNumber) && _USBSCtrlWait();
 }
 
 bool USBSWrite(const uint8_t *data,uint16_t size) {

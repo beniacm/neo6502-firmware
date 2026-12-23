@@ -26,6 +26,7 @@ void ResetSystem(void) {
 #if NEO_RESET_CLOSE
     if (!(RESCUESwitches() & SW_NOCLOSE)) FISCloseFileHandle(0xFF);             // What is written reaches the disk
 #endif
+    if (!(RESCUESwitches() & SW_NOSYNC)) STOFlush();                            // and the stick's flash
     watchdog_enable(1,1);                                                       // Enable the watchdog timer
     while (true) {}                                                             // Ignore it.
 }

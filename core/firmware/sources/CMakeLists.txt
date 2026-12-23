@@ -50,6 +50,7 @@ if(STORAGE_TYPE STREQUAL "USB")
     add_definitions(-DUSBKEY_STORAGE=1)
     target_sources(firmware PRIVATE hardware/storage/usb_storage.cpp )
     target_link_libraries(firmware fatfs)
+    target_link_options(firmware PRIVATE "LINKER:--wrap=msch_xfer_cb")   # a stick transfer's stages (usb_storage.cpp)
 elseif(STORAGE_TYPE STREQUAL "SDCARD")
     message("Building for SDCARD Storage")
     target_sources(firmware PRIVATE hardware/storage/sdcard_storage.cpp )
@@ -167,5 +168,6 @@ if(NEO_SELFHEAL OR NEO_RESCUE)
         "LINKER:--wrap=watchdog_reboot" "LINKER:--wrap=panic" "LINKER:--wrap=hcd_setup_send"
         "LINKER:--wrap=hub_open" "LINKER:--wrap=hidh_open" "LINKER:--wrap=cdch_open" "LINKER:--wrap=msch_open"
         "LINKER:--wrap=hub_set_config" "LINKER:--wrap=hidh_set_config" "LINKER:--wrap=cdch_set_config"
-        "LINKER:--wrap=msch_set_config")
+        "LINKER:--wrap=msch_set_config" "LINKER:--wrap=hcd_port_reset" "LINKER:--wrap=irq_add_shared_handler"
+        "LINKER:--wrap=irq_remove_handler")
 endif()

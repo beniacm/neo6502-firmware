@@ -31,6 +31,13 @@
 //        how the last 8 starts went (API 1,14 parts 6..23). After a restart that had a stick
 //        or a device, a USB start that stays silent is recovered (usb_storage.cpp): the USB
 //        host again, then up to 2 board restarts, then on without it.
+//      - After the start the alarm watches each API call instead (30 s; a poll, as the main
+//        poll or a wait with a limit, feeds it): one that hangs restarts the board (cause 3,
+//        "running", the mark says which call).
+//      - The firmware's own restarts hold the USB port in reset until the next start's host
+//        (_RESCUEReboot), and the ladder can switch the hub's ports off and on.
+//      - TinyUSB's host interrupt is wrapped: a data sequence error fails the transfer
+//        instead of a panic; it and the connect interrupts are counted (API 1,14 part 24).
 //      Nothing here uses the heap, the store, the PC link overlay or the alarm pool; the
 //      display only to report.
 //
@@ -51,8 +58,12 @@
 #include "hardware/structs/timer.h"
 #include "hardware/timer.h"
 #include "hardware/irq.h"
+#include "hardware/resets.h"
+#include "hardware/structs/usb.h"
+#include "hardware/structs/psm.h"
 #include "pico/bootrom.h"
 #include "tusb.h"
+#include "host/hub.h"
 
 #define S_MAGIC     0x5EA10000u
 #define S_MASK      0xFFFF0000u
@@ -69,6 +80,7 @@
 #define WD_MS       8300                                                        // (8.38 s at most)
 #define HANG_US     7000000u
 #define CAP_US      60000000ull
+#define API_US      30000000u                                                   // an API call may take
 
 #define R_MAGIC     0x5E5C0E50u                                                 // NEO_RESCUE: for picotool
 #define R_MIRROR    ((volatile uint32_t *)0x2003FF00u)
@@ -98,11 +110,12 @@ typedef struct {
 #define K_MAGIC     0x4B454550u
 #define K_HIST      8
 #define K_RESTARTS  2                                                           // The ladder's board restarts
+#define K_PARKED    0x0001                                                      // flags: the port held in reset
 
 typedef struct {
     uint32_t magic,switches;
     uint8_t expect,restarts,next,count;                                         // expect: bit 0 a stick was
-    uint16_t starts,spare;                                                      // mounted, bit 1 a device
+    uint16_t starts,flags;                                                      // mounted, bit 1 a device
     HIST hist[K_HIST];
     uint32_t check;
 } KEEP;
@@ -115,6 +128,16 @@ static uint64_t hostStart;
 static bool usbDone = false;                                                    // (once: API 1,0 runs it again)
 
 volatile uint8_t rescueStarting = 0;
+volatile uint8_t rescueApi = 0;                                                 // After the start: API calls
+static bool inApi = false;                                                      // watched (alarm, 30 s)
+static bool parked = false;                                                     // This start: the port was held
+
+static irq_handler_t hostIrq = NULL;                                            // TinyUSB's host interrupt, and
+static bool hostIrqNext = false;                                                // what it saw (API 1,14 part 24)
+static volatile uint16_t seqErrors = 0;
+static volatile uint8_t connInts = 0,connSpeed = 0;
+static volatile uint32_t seqWhere = 0;
+static uint8_t recoveredOk = 0,recoveredFailed = 0;
 static int alarmNum = -1;
 static uint64_t started,handover;
 static uint8_t kernelStage = 0;                                                 // 1: BASIC loaded, 2: in 3,2
@@ -133,6 +156,9 @@ bool __real_hidh_set_config(uint8_t dev_addr,uint8_t itf);
 bool __real_cdch_set_config(uint8_t dev_addr,uint8_t itf);
 bool __real_msch_set_config(uint8_t dev_addr,uint8_t itf);
 bool __real_hcd_setup_send(uint8_t rhport,uint8_t dev_addr,const uint8_t setup[8]);
+void __real_hcd_port_reset(uint8_t rhport);
+void __real_irq_add_shared_handler(uint num,irq_handler_t handler,uint8_t order);
+void __real_irq_remove_handler(uint num,irq_handler_t handler);
 
 // ***************************************************************************************
 //
@@ -177,12 +203,54 @@ static void _RESCUEOff(void) {                                                  
     _RESCUEAlarmMask();                                                         // not a failure
     uint32_t s0 = watchdog_hw->scratch[0];
     if ((s0 & S_MASK) == S_MAGIC) watchdog_hw->scratch[0] = s0 & ~S_ARMED;
-    rescueStarting = 0;
+    rescueStarting = 0;rescueApi = 0;inApi = false;
+}
+
+//
+//      A restart of our own (a reset, the ladder, a failure): with the USB host running, the
+//      port is held in reset (SE0) through the restart until the host starts again
+//      (pclink.cpp), so the hub never sees its upstream port left floating. The watchdog
+//      then restarts everything but the oscillators and the reset controller, and all
+//      blocks but the USB controller, the PLLs, the flash pins and SYSCFG are put in reset
+//      first, as at power on (the SDK's start does not reset those either). Start switch
+//      SW_NOPARK: as the SDK's restart (everything but the oscillators).
+//
+static void __attribute__((noreturn)) _RESCUEReboot(void) {                    // (any context)
+    hw_clear_bits(&watchdog_hw->ctrl,WATCHDOG_CTRL_ENABLE_BITS);
+    _RESCUEAlarmMask();
+    uint32_t keepResets = 0;
+    if (hostStart != 0 && !PCLIsActive() && !(keep.switches & SW_NOPARK)) {
+        irq_set_enabled(USBCTRL_IRQ,false);
+        PCLPortHold();
+        keep.flags |= K_PARKED;_KEEPSave();
+        resets_hw->wdsel = 0;
+        reset_block(RESETS_RESET_BITS & ~(RESETS_RESET_IO_QSPI_BITS | RESETS_RESET_PADS_QSPI_BITS |
+                    RESETS_RESET_PLL_USB_BITS | RESETS_RESET_PLL_SYS_BITS | RESETS_RESET_USBCTRL_BITS |
+                    RESETS_RESET_SYSCFG_BITS));
+        keepResets = PSM_WDSEL_RESETS_BITS;
+    }
+    psm_hw->wdsel = PSM_WDSEL_BITS & ~(PSM_WDSEL_ROSC_BITS | PSM_WDSEL_XOSC_BITS | keepResets);
+    watchdog_hw->scratch[4] = 0;                                                // (a normal start)
+    hw_set_bits(&watchdog_hw->ctrl,WATCHDOG_CTRL_TRIGGER_BITS);
+    while (true) {}
+}
+
+bool RESCUEParked(void) {                                                       // (this start: the flag is
+    static bool asked = false;                                                  // taken the first time)
+    if (!asked) {
+        asked = true;
+        parked = (keep.flags & K_PARKED) != 0;
+        if (parked) { keep.flags &= ~K_PARKED;_KEEPSave(); }
+    }
+    return parked;
 }
 
 static void _RESCUEStarted(void) {                                              // The program runs
     _RESCUEOff();
-    if (alarmNum >= 0) {
+    if (alarmNum >= 0 && !(keep.switches & SW_NOAPIWATCH)) {                    // The alarm stays for the
+        hw_set_bits(&timer_hw->inte,1u << alarmNum);                            // API calls (disarmed)
+        rescueApi = 1;
+    } else if (alarmNum >= 0) {
         uint irq = TIMER_IRQ_0 + alarmNum;
         irq_set_enabled(irq,false);
         timer_hw->intr = 1u << alarmNum;
@@ -214,8 +282,7 @@ void __attribute__((noreturn)) RESCUEGo(uint32_t cause,uint32_t pc,uint32_t lr,u
     m[8] = R_MAGIC ^ cause ^ mark ^ pc;m[0] = R_MAGIC;
     __real_rom_reset_usb_boot(0,0);
 #else
-    __real_watchdog_reboot(0,0,0);                                              // A normal start, now
-    while (true) {}
+    _RESCUEReboot();                                                            // A normal start, now
 #endif
 }
 
@@ -274,8 +341,11 @@ static void __attribute__((constructor(101))) _RESCUEStart(void) {
         seen.s0 = s0;seen.lr = watchdog_hw->scratch[1];seen.mark = watchdog_hw->scratch[2];
         seen.pc = watchdog_hw->scratch[3];seen.vidpid = healRam.vidpid;seen.setup = healRam.setup;
         seen.setups = healRam.setups;seen.sp = healRam.sp;
-        HIST h = { OUT_FAILED,(uint8_t)((s0 >> 4) & 0xF),0,keep.restarts,0xFFFF,
-                   (uint16_t)(seen.setups > 0xFFFF ? 0xFFFF : seen.setups),seen.mark,seen.setup };
+        uint32_t cause = (s0 >> 4) & 0xF;                                       // time: the panic text's first
+        uint16_t what = (uint16_t)seen.pc;                                      // 2 characters, else pc; then
+        if (cause == C_PANIC && seen.pc >= 0x10000000u && seen.pc < 0x101FFFFFu) // lr (low 16 bits each)
+            what = ((const uint8_t *)seen.pc)[0] | (((const uint8_t *)seen.pc)[1] << 8);
+        HIST h = { OUT_FAILED,(uint8_t)cause,0,keep.restarts,what,(uint16_t)seen.lr,seen.mark,seen.setup };
         _KEEPPush(&h);
     }
     healRam.vidpid = healRam.setup = healRam.setups = 0;
@@ -316,6 +386,7 @@ void RESCUEMarkDev(int stage,uint8_t addr,uint16_t info) {
 }
 
 void RESCUEPoll(void) {
+    if (inApi) timer_hw->alarm[alarmNum] = timer_hw->timerawl + API_US;         // (a poll: not stuck)
     if (!rescueStarting) return;
     uint64_t now = time_us_64();
     if (now - started > CAP_US ||                                               // BASIC loaded and nothing
@@ -335,6 +406,15 @@ void _RESCUECommand(uint8_t group,uint8_t function,bool done,uint8_t error) {   
         if (group == 1 && function == 3) { kernelStage = 1;handover = time_us_64();RESCUEMark(RS_BASIC_DONE); }
         else if (kernelStage == 2 && autoexec) { RESCUEMarkDev(RS_AUTOEXEC_DONE,0,error);_RESCUEStarted(); }
     }
+    if (!rescueApi) return;                                                     // After the start: an API call
+    if (!done) {                                                                // that does not come back in
+        watchdog_hw->scratch[2] = ((uint32_t)RS_API << 24) | (group << 8) | function;   // 30 s, and polls
+        timer_hw->alarm[alarmNum] = timer_hw->timerawl + API_US;                // nothing meanwhile, is a hang
+        inApi = true;                                                           // (cause 3, "running")
+    } else {
+        inApi = false;
+        timer_hw->armed = 1u << alarmNum;
+    }
 }
 
 // ***************************************************************************************
@@ -347,7 +427,8 @@ static const char *_RESCUEStage(uint32_t s) {
     static const char *const a[] = { "?","start","main","memory","video","core 1","core 1 up",
         "boot line","PC link try","PC link tried","PC link","USB host","storage wait left",
         "storage wait","mount","mount left","load BASIC","BASIC loaded","autoexec",
-        "autoexec loaded","running","waiting" };
+        "autoexec loaded","running","waiting","port reset","ladder: host","ladder: restart",
+        "ladder: given up","API call","stick recovery","ladder: hub ports" };
     static const char *const u[] = { "device desc","config desc","drv open","drv open left",
         "set config","set config left","mounted","unmounted","HID mount","CDC mount",
         "MSC mount","inquiry" };
@@ -414,7 +495,7 @@ bool RESCUEInformation(uint8_t which,uint8_t *p) {
             p[0] = (seen.s0 >> 4) & 0xF;
             p[1] = 0x80 | ((seen.s0 & S_CORE) ? 1 : 0) | ((seen.s0 & S_AFTER) ? 2 : 0);
             p[2] = (seen.s0 >> 8) & 0xFF;
-            p[3] = rescueStarting;
+            p[3] = rescueStarting | (rescueApi << 1);
             _RESCUESet32(p+4,seen.s0 ? seen.mark : 0);
             return true;
         case 4:
@@ -426,6 +507,13 @@ bool RESCUEInformation(uint8_t which,uint8_t *p) {
         case 6:
             _RESCUESet32(p,keep.switches);p[4] = keep.count;p[5] = keep.restarts;
             p[6] = keep.starts & 0xFF;p[7] = keep.starts >> 8;
+            return true;
+        case 24:                                                                // The USB host's interrupt
+            p[0] = seqErrors & 0xFF;p[1] = seqErrors >> 8;                      // (rescue.cpp, below)
+            p[2] = recoveredOk;p[3] = recoveredFailed;p[4] = connInts;
+            p[5] = connSpeed | ((usb_hw->sie_status & USB_SIE_STATUS_LINE_STATE_BITS) & 0xC) |
+                   (parked ? 0x40 : 0) | (hostIrq != NULL ? 0x80 : 0);
+            p[6] = seqWhere & 0x7F;p[7] = (seqWhere >> 16) & 0xF;
             return true;
         case 7: {
             HIST h = now;
@@ -508,34 +596,93 @@ static void _RESCUEEntry(uint8_t outcome) {
     _KEEPPush(&now);
 }
 
+//
+//      One line per ladder step, what the port did: the lines before, during and after its
+//      reset (0 SE0, J, K, 1 SE1; P: held through the restart; -: no reset), control
+//      requests sent, devices mounted, the last mark, the last request (address:request/
+//      value), the speed the controller saw at its last connect interrupt, how many came.
+//
+static void _RESCUEEvidence(void) {
+    static const char ls[] = "0JK1";
+    uint8_t l = now.lines;
+    uint32_t m = watchdog_hw->scratch[2],q = healRam.setup;
+    CONWriteString(" %c%c%c%c rq %u dev %u m %08x ls %u:%02x/%04x s%u c%u\r",
+                   (l & 0x40) ? 'P' : ' ',ls[l & 3],(l & 0x80) ? ls[(l >> 2) & 3] : '-',
+                   (l & 0x80) ? ls[(l >> 4) & 3] : '-',(unsigned)healRam.setups,(unsigned)RESCUEDevices(),
+                   (unsigned)m,(unsigned)(q >> 24),(unsigned)((q >> 16) & 0xFF),(unsigned)(q & 0xFFFF),
+                   (unsigned)connSpeed,(unsigned)connInts);
+}
+
+static volatile int8_t ctrlDone;
+static void _RESCUECtrlDone(tuh_xfer_t *x) { ctrlDone = (x->result == XFER_RESULT_SUCCESS) ? 1 : 0; }
+
+static bool _RESCUEHubPort(uint8_t hub,uint8_t port,bool on) {                 // A port's power, 1 s at most
+    ctrlDone = -1;
+    bool sent = on ? hub_port_set_feature(hub,port,HUB_FEATURE_PORT_POWER,_RESCUECtrlDone,0)
+                   : hub_port_clear_feature(hub,port,HUB_FEATURE_PORT_POWER,_RESCUECtrlDone,0);
+    if (!sent) return false;
+    uint64_t until = time_us_64() + 1000000;
+    while (ctrlDone < 0 && time_us_64() < until) { tuh_task();RESCUEPoll(); }
+    return ctrlDone == 1;
+}
+
+static uint8_t _RESCUEHubPower(void) {                                          // The first hub's ports off
+    uint8_t hub = 0;                                                            // for a second, then on: what
+    for (uint8_t a = 1;a < sizeof(drivers) && hub == 0;a++)                     // is behind them starts afresh
+        if ((drivers[a] & (1 << 1)) && (mountedMask & (1u << a))) hub = a;      // (if the hub switches them)
+    if (hub == 0) return 0;
+    uint8_t ports = 0;
+    while (ports < 8 && _RESCUEHubPort(hub,ports + 1,false)) ports++;           // (up to the first refused)
+    uint64_t until = time_us_64() + 1000000;
+    while (time_us_64() < until) { tuh_task();RESCUEPoll(); }
+    for (uint8_t p = 1;p <= ports;p++) _RESCUEHubPort(hub,p,true);
+    return ports;
+}
+
 bool RESCUELadder(void) {                                                       // Expected, but nothing came
     if (usbDone) return false;
+    bool stick = (expectAtStart & 1) != 0;
+    const char *what = stick ? "no stick" : "nothing answered";
+    _RESCUEEvidence();
     if (keep.switches & SW_NOLADDER) {
-        CONWriteString("USB: nothing answered (no recovery)\r");
+        CONWriteString("USB: %s (no recovery)\r",what);
         return false;
     }
     if (!(now.ladder & 0x10)) {                                                 // 1: the USB host again
         now.ladder |= 0x10;
-        CONWriteString("USB: nothing answered, USB host again\r");
+        CONWriteString("USB: %s, USB host again\r",what);
         RESCUEMark(RS_LADDER_HOST);
         PCLHostRestart();
         return true;
     }
-    if (keep.restarts < K_RESTARTS) {                                           // 2: the board again
+    if (!(now.ladder & 0x20) && !(keep.switches & SW_NOPOWER) && RESCUEDevices() > 0) {
+        now.ladder |= 0x20;                                                     // 2: the hub's ports off, on
+        RESCUEMark(RS_LADDER_POWER);
+        CONWriteString("USB: %s, hub ports off and on\r",what);
+        uint8_t n = _RESCUEHubPower();
+        if (n > 0) return true;
+        CONWriteString("USB: no hub port switched\r");
+    }
+    if (keep.restarts < K_RESTARTS) {                                           // 3: the board again
         keep.restarts++;
         RESCUEMark(RS_LADDER_BOOT);
         _RESCUEEntry(OUT_RESTARTING);
-        CONWriteString("USB: still nothing, restart %u of %u\r",(unsigned)keep.restarts,(unsigned)K_RESTARTS);
+        CONWriteString("USB: %s, restart %u of %u\r",what,(unsigned)keep.restarts,(unsigned)K_RESTARTS);
         sleep_ms(500);
         _RESCUEOff();                                                           // (not a failed start)
-        __real_watchdog_reboot(0,0,0);
-        while (true) {}
+        _RESCUEReboot();
     }
-    RESCUEMark(RS_LADDER_GIVE);                                                 // 3: on without it
-    CONWriteString("USB: nothing after %u restarts, going on without it\r",(unsigned)K_RESTARTS);
+    RESCUEMark(RS_LADDER_GIVE);                                                 // 4: on without it
+    CONWriteString("USB: %s after %u restarts, going on%s\r",what,(unsigned)K_RESTARTS,
+                   stick ? ": plug the stick in again" : "");
     keep.expect = 0;                                                            // (not again next time)
     _KEEPSave();
     return false;
+}
+
+void RESCUERecovered(bool ok) {
+    if (ok) { if (recoveredOk < 255) recoveredOk++; }
+    else if (recoveredFailed < 255) recoveredFailed++;
 }
 
 void RESCUEUSBDone(bool stick,bool pclink) {                                    // The storage wait is over
@@ -556,12 +703,14 @@ void RESCUEUSBDone(bool stick,bool pclink) {                                    
 //
 // ***************************************************************************************
 
-void __wrap_watchdog_enable(uint32_t delay_ms,bool pause_on_debug) {
-    _RESCUEOff();
+void __wrap_watchdog_enable(uint32_t delay_ms,bool pause_on_debug) {           // (all of the firmware's are
+    _RESCUEOff();                                                               // a restart now: 1 ms, then
+    if (delay_ms <= 1) _RESCUEReboot();                                         // a loop)
     __real_watchdog_enable(delay_ms,pause_on_debug);
 }
 void __wrap_watchdog_reboot(uint32_t pc,uint32_t sp,uint32_t delay_ms) {
     _RESCUEOff();
+    if (pc == 0 && delay_ms <= 1) _RESCUEReboot();
     __real_watchdog_reboot(pc,sp,delay_ms);
 }
 void __attribute__((noreturn)) __wrap_rom_reset_usb_boot(uint32_t mask,uint32_t disable) {
@@ -630,13 +779,66 @@ bool __wrap_hcd_setup_send(uint8_t rhport,uint8_t dev_addr,const uint8_t setup[8
     healRam.setups++;
     return __real_hcd_setup_send(rhport,dev_addr,setup);
 }
+
+void __wrap_hcd_port_reset(uint8_t rhport) {                                    // (TinyUSB's is empty on the
+    if (keep.switches & SW_SIERESET) hw_set_bits(&usb_hw->sie_ctrl,USB_SIE_CTRL_RESET_BUS_BITS);  // RP2040)
+    __real_hcd_port_reset(rhport);
+}
+
+// ***************************************************************************************
+//
+//      TinyUSB's host interrupt, wrapped: it counts connect interrupts, and a data sequence
+//      error (TinyUSB panics) becomes a failed transfer, as a time-out is (the transfer's
+//      owner sees it fail: a stick transfer is then recovered, usb_storage.cpp). Start
+//      switch SW_SEQPANIC: the panic, as before. With NEO_HOST_IRQ_FLASH off it is in RAM,
+//      as TinyUSB's own interrupt code then is.
+//
+// ***************************************************************************************
+
+void RESCUEHostIrq(bool host) {
+    hostIrqNext = host;
+}
+
+#if NEO_HOST_IRQ_FLASH
+#define HOST_IRQ_CODE(f) f
+#else
+#define HOST_IRQ_CODE(f) __not_in_flash_func(f)
+#endif
+
+static void HOST_IRQ_CODE(_RESCUEHostIrq)(void) {
+    uint32_t ints = usb_hw->ints;
+    if (ints & USB_INTS_HOST_CONN_DIS_BITS) {
+        if (connInts < 255) connInts = connInts + 1;
+        connSpeed = (usb_hw->sie_status & USB_SIE_STATUS_SPEED_BITS) >> USB_SIE_STATUS_SPEED_LSB;
+    }
+    if ((ints & USB_INTS_ERROR_DATA_SEQ_BITS) && !(keep.switches & SW_SEQPANIC)) {
+        hw_clear_bits(&usb_hw->sie_status,USB_SIE_STATUS_DATA_SEQ_ERROR_BITS);   // (as TinyUSB)
+        if (seqErrors < 0xFFFF) seqErrors = seqErrors + 1;
+        seqWhere = usb_hw->dev_addr_ctrl;
+        hw_set_bits(&usb_hw->intf,USB_INTF_ERROR_RX_TIMEOUT_BITS);              // TinyUSB ends the transfer
+        hostIrq();                                                              // as for a time-out
+        hw_clear_bits(&usb_hw->intf,USB_INTF_ERROR_RX_TIMEOUT_BITS);
+        return;
+    }
+    hostIrq();
+}
+
+void __wrap_irq_add_shared_handler(uint num,irq_handler_t handler,uint8_t order) {
+    if (num == USBCTRL_IRQ && hostIrqNext) { hostIrq = handler;handler = _RESCUEHostIrq; }
+    __real_irq_add_shared_handler(num,handler,order);
+}
+
+void __wrap_irq_remove_handler(uint num,irq_handler_t handler) {
+    if (num == USBCTRL_IRQ && hostIrq != NULL && handler == hostIrq) handler = _RESCUEHostIrq;
+    __real_irq_remove_handler(num,handler);
+}
 }
 
 #else
 
 extern "C" bool RESCUEInformation(uint8_t which,uint8_t *p) {                  // Not built in: all 0
     for (int i = 0;i < 8;i++) p[i] = 0;
-    return which >= 3 && which <= 23;
+    return which >= 3 && which <= 24;
 }
 
 extern "C" bool RESCUEStartSwitches(uint8_t *p) {

@@ -211,21 +211,13 @@ extern "C" size_t NEOHeapLeft(void);
 //      Before the host starts, the port is reset (SE0, 50 ms by default), driven through the
 //      PHY's direct control: TinyUSB's port reset does nothing on the RP2040, so a hub that
 //      was set up before a restart (it stays powered) would keep its address and not answer
-//      at address 0. The line states before, during and after (bit 0 D+, bit 1 D-) go to the
-//      start's history. Start switches (rescue.h): a wait before it, its length, none.
+//      at address 0. The line states before, during and after (bit 0 D+, bit 1 D-; bit 6:
+//      held in reset through the restart, bit 7: reset done) go to the start's history.
+//      A restart of the firmware's own holds the port in reset until here (PCLPortHold,
+//      rescue.cpp). Start switches (rescue.h): a wait before it, its length (20 or 100 ms
+//      steps), none, a resume (K) first, a wait after it.
 //
-static uint8_t _PCLLines(void) {
-    uint32_t d = usb_hw->phy_direct;
-    return ((d & USB_USBPHY_DIRECT_RX_DP_BITS) ? 1 : 0) | ((d & USB_USBPHY_DIRECT_RX_DM_BITS) ? 2 : 0);
-}
-
-static void _PCLBusReset(void) {
-    uint32_t sw = RESCUESwitches();
-    if (SW_SETTLE(sw) != 0) busy_wait_ms(SW_SETTLE(sw) * 100);
-    reset_block(RESETS_RESET_USBCTRL_BITS);                                     // (hcd_init resets it again)
-    unreset_block_wait(RESETS_RESET_USBCTRL_BITS);
-    usb_hw->muxing = USB_USB_MUXING_TO_PHY_BITS | USB_USB_MUXING_SOFTCON_BITS;
-    const uint32_t ov = USB_USBPHY_DIRECT_OVERRIDE_TX_DIFFMODE_OVERRIDE_EN_BITS |
+static const uint32_t pclOverride = USB_USBPHY_DIRECT_OVERRIDE_TX_DIFFMODE_OVERRIDE_EN_BITS |
                         USB_USBPHY_DIRECT_OVERRIDE_TX_FSSLEW_OVERRIDE_EN_BITS |
                         USB_USBPHY_DIRECT_OVERRIDE_TX_PD_OVERRIDE_EN_BITS |
                         USB_USBPHY_DIRECT_OVERRIDE_RX_PD_OVERRIDE_EN_BITS |
@@ -233,36 +225,77 @@ static void _PCLBusReset(void) {
                         USB_USBPHY_DIRECT_OVERRIDE_DP_PULLDN_EN_OVERRIDE_EN_BITS |
                         USB_USBPHY_DIRECT_OVERRIDE_DP_PULLUP_EN_OVERRIDE_EN_BITS |
                         USB_USBPHY_DIRECT_OVERRIDE_DM_PULLUP_OVERRIDE_EN_BITS;
-    const uint32_t drive = USB_USBPHY_DIRECT_OVERRIDE_TX_DM_OVERRIDE_EN_BITS |
-                           USB_USBPHY_DIRECT_OVERRIDE_TX_DP_OVERRIDE_EN_BITS |
-                           USB_USBPHY_DIRECT_OVERRIDE_TX_DM_OE_OVERRIDE_EN_BITS |
-                           USB_USBPHY_DIRECT_OVERRIDE_TX_DP_OE_OVERRIDE_EN_BITS;
-    const uint32_t listen = USB_USBPHY_DIRECT_TX_FSSLEW_BITS |                  // Receivers on, pull-downs
-                            USB_USBPHY_DIRECT_DP_PULLDN_EN_BITS | USB_USBPHY_DIRECT_DM_PULLDN_EN_BITS;
-    usb_hw->phy_direct = listen;
-    usb_hw->phy_direct_override = ov;
-    busy_wait_us(1000);
-    uint8_t lines = _PCLLines();                                                // A device there: J (D+)
-    if (!(sw & SW_NORESET)) {
+static const uint32_t pclDrive = USB_USBPHY_DIRECT_OVERRIDE_TX_DM_OVERRIDE_EN_BITS |
+                        USB_USBPHY_DIRECT_OVERRIDE_TX_DP_OVERRIDE_EN_BITS |
+                        USB_USBPHY_DIRECT_OVERRIDE_TX_DM_OE_OVERRIDE_EN_BITS |
+                        USB_USBPHY_DIRECT_OVERRIDE_TX_DP_OE_OVERRIDE_EN_BITS;
+static const uint32_t pclListen = USB_USBPHY_DIRECT_TX_FSSLEW_BITS |           // Receivers on, pull-downs
+                        USB_USBPHY_DIRECT_DP_PULLDN_EN_BITS | USB_USBPHY_DIRECT_DM_PULLDN_EN_BITS;
+static const uint32_t pclBoth = USB_USBPHY_DIRECT_TX_DP_OE_BITS | USB_USBPHY_DIRECT_TX_DM_OE_BITS;
+
+void PCLPortHold(void) {                                                        // SE0 until the next start's
+    usb_hw->phy_direct = pclListen | pclBoth;                                   // port reset (any context)
+    usb_hw->phy_direct_override = pclOverride | pclDrive;
+}
+
+static uint8_t _PCLLines(void) {
+    uint32_t d = usb_hw->phy_direct;
+    return ((d & USB_USBPHY_DIRECT_RX_DP_BITS) ? 1 : 0) | ((d & USB_USBPHY_DIRECT_RX_DM_BITS) ? 2 : 0);
+}
+
+static void _PCLBusReset(void) {
+    uint32_t sw = RESCUESwitches();
+    uint8_t lines;
+    uint32_t len = SW_RESETLEN(sw) ? SW_RESETLEN(sw) * ((sw & SW_RESETLONG) ? 100 : 20) : 50;
+    bool held = RESCUEParked() && (usb_hw->phy_direct_override & pclDrive) == pclDrive;
+    if (held) {                                                                 // Still in reset from before
+        lines = _PCLLines() | 0x40;                                             // the restart (SE0 expected)
         RESCUEMark(RS_BUS_RESET);
-        usb_hw->phy_direct = listen | USB_USBPHY_DIRECT_TX_DP_OE_BITS | USB_USBPHY_DIRECT_TX_DM_OE_BITS;
-        usb_hw->phy_direct_override = ov | drive;                               // Both low: SE0
         busy_wait_us(1000);
         lines |= _PCLLines() << 2;
-        busy_wait_ms((SW_RESETLEN(sw) ? SW_RESETLEN(sw) * 20 : 50) - 1);
-        usb_hw->phy_direct = listen;                                            // Let go
-        usb_hw->phy_direct_override = ov;
+        busy_wait_ms(len > 10 ? len - 1 : 9);
+    } else {
+        if (SW_SETTLE(sw) != 0) busy_wait_ms(SW_SETTLE(sw) * 100);
+        reset_block(RESETS_RESET_USBCTRL_BITS);                                 // (hcd_init resets it again)
+        unreset_block_wait(RESETS_RESET_USBCTRL_BITS);
+        usb_hw->muxing = USB_USB_MUXING_TO_PHY_BITS | USB_USB_MUXING_SOFTCON_BITS;
+        usb_hw->phy_direct = pclListen;
+        usb_hw->phy_direct_override = pclOverride;
+        busy_wait_us(1000);
+        lines = _PCLLines();                                                    // A device there: J (D+)
+        if (!(sw & SW_NORESET) || (sw & SW_RESUME)) {
+            RESCUEMark(RS_BUS_RESET);
+            if (sw & SW_RESUME) {                                               // Resume: K (D- high) 20 ms
+                usb_hw->phy_direct = pclListen | pclBoth | USB_USBPHY_DIRECT_TX_DM_BITS;
+                usb_hw->phy_direct_override = pclOverride | pclDrive;
+                busy_wait_ms(20);
+            }
+            usb_hw->phy_direct = pclListen | pclBoth;
+            usb_hw->phy_direct_override = pclOverride | pclDrive;               // Both low: SE0
+            busy_wait_us(1000);
+            lines |= _PCLLines() << 2;
+            busy_wait_ms((sw & SW_NORESET) ? 1 : len - 1);                      // (resume only: its end, 2 ms)
+        }
+    }
+    if (usb_hw->phy_direct_override & pclDrive) {
+        usb_hw->phy_direct = pclListen;                                         // Let go
+        usb_hw->phy_direct_override = pclOverride;
         busy_wait_us(2000);
         lines |= (_PCLLines() << 4) | 0x80;
     }
+    if (SW_AFTER(sw) != 0) busy_wait_ms(SW_AFTER(sw) * 100);
     usb_hw->phy_direct_override = 0;
     usb_hw->phy_direct = 0;
     RESCUELines(lines);
+#if NEO_BOOT_TRACE
+    CONWriteString("[port %02x]",(unsigned)lines);
+#endif
 }
 
 static void _PCLHostStart(void) {
     const tusb_rhport_init_t host = { .role = TUSB_ROLE_HOST,.speed = TUSB_SPEED_FULL };
     _PCLBusReset();
+    RESCUEHostIrq(true);                                                        // (its interrupt is wrapped)
     tusb_rhport_init(0,&host);RESCUEMark(RS_HOST);
     RESCUEHostStarted();
 }
@@ -280,8 +313,10 @@ void PCLInitialise(void) {
 #if NEO_BOOT_TRACE
     CONWriteString("[heap %u] 1",(unsigned)NEOHeapLeft());                      // Marks: where a start stops
 #endif
-    if (RESCUESwitches() & SW_NOPROBE) {                                        // (a start switch: no PC link)
-        _PCLOverlay(false);
+    uint32_t sw = RESCUESwitches();                                             // No PC link try: a start
+    if ((sw & SW_NOPROBE) ||                                                    // switch, or USB devices were
+        (!(sw & SW_PROBE) && (RESCUEUSBExpected() != 0 || RESCUEParked()))) {   // there before this restart,
+        _PCLOverlay(false);                                                     // or the port is held in reset
         _PCLHostStart();
         return;
     }

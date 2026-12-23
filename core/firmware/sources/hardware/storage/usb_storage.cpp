@@ -23,9 +23,18 @@
 //
 static FATFS msc_fatfs_volumes[FF_VOLUMES];
 static volatile bool msc_volume_busy[FF_VOLUMES];
-static volatile bool msc_volume_ok[FF_VOLUMES];                                 // Last transfer succeeded
 static uint8_t msc_volume_dev_addr[FF_VOLUMES];                                 // USB device on each drive, 0 = free
 static volatile bool msc_volume_dead[FF_VOLUMES];                               // Gave no answer: left out until unplugged
+static volatile uint8_t msc_volume_result[FF_VOLUMES];                          // How the last transfer ended (XR_..)
+static uint8_t msc_volume_budget[FF_VOLUMES];                                   // Recoveries left for this stick
+static uint32_t msc_volume_again[FF_VOLUMES];                                   // VID:PID to attach again (recovery)
+static volatile uint32_t msc_stage_failed = 0;                                  // Bit n: a stage failed on device n
+static bool recovering = false;
+#define XR_GOOD         0
+#define XR_DEVICE       1                                                       // the stick said no (CSW status 1)
+#define XR_TRANSPORT    2                                                       // a stage failed, a bad CSW, a short
+#define XR_TIMEOUT      3                                                       // transfer; no answer in time
+#define RECOVER_BUDGET  4
 static scsi_inquiry_resp_t msc_inquiry_resp;
 bool msc_inquiry_complete = false;
 
@@ -111,6 +120,18 @@ bool inquiry_complete_cb(uint8_t dev_addr, tuh_msc_complete_data_t const *cb_dat
         //CONWriteString("MSC SCSI inquiry failed\r\n");
         return false;
     }
+    if (recovering) {                                                           // A stick that was there before
+        uint16_t vid = 0,pid = 0;                                               // the recovery: its drive again,
+        tuh_vid_pid_get(dev_addr,&vid,&pid);                                    // still mounted (FatFs and the
+        uint32_t id = ((uint32_t)vid << 16) | pid;                              // open files go on)
+        for (int vol = 0;vol < FF_VOLUMES;vol++) {
+            if (msc_volume_again[vol] == id && msc_volume_dev_addr[vol] == 0) {
+                msc_volume_dev_addr[vol] = dev_addr;msc_volume_again[vol] = 0;
+                msc_volume_dead[vol] = false;
+                return true;
+            }
+        }
+    }
 #if NEO_DEFER_MOUNT
     if (RESCUESwitches() & SW_NODEFER) _STOMount(dev_addr);                     // (a start switch)
     else if (dev_addr < 32) mountWanted |= 1u << dev_addr;
@@ -149,6 +170,7 @@ static void _STOMount(uint8_t dev_addr) {
     }
     msc_volume_dev_addr[vol] = dev_addr;                                        // Claim it before mounting (disk_ functions use it)
     msc_volume_dead[vol] = false;
+    msc_volume_budget[vol] = RECOVER_BUDGET;
     char drive_path[3] = "0:";
     drive_path[0] += vol;
 #if NEO_BOOT_TRACE
@@ -202,7 +224,7 @@ void tuh_msc_umount_cb(uint8_t dev_addr) {
         if (msc_volume_dev_addr[vol] == dev_addr) {
             char drive_path[3] = "0:";
             drive_path[0] += vol;
-            f_unmount(drive_path);
+            if (!(recovering && msc_volume_again[vol] != 0)) f_unmount(drive_path);   // (recovery: kept)
             msc_volume_dev_addr[vol] = 0;
             msc_volume_busy[vol] = false;                                       // Stop any wait for a transfer.
             msc_volume_dead[vol] = false;                                       // (TinyUSB's MSC state is cleared
@@ -221,44 +243,154 @@ void tuh_msc_umount_cb(uint8_t dev_addr) {
 //      NEO_STICK_TIMEOUT (ms, 0: wait for ever, as before): a transfer that has not ended
 //      by then is given up. TinyUSB does not call back when the command stage of a transfer
 //      fails, so without this the firmware waited for good (at start: frozen after "USB Key
-//      found"). The stick is then left out, its drive reports not ready (file calls fail at
-//      once), until it is unplugged; plugged in again it is set up afresh.
+//      found").
 //
-static void wait_for_disk_io(BYTE pdrv) {
+//      A transfer is good only if every stage went through (msch_xfer_cb is wrapped: TinyUSB
+//      reads the status after a failed data stage and passes it on as if all were well), the
+//      status block is valid, and it says done with nothing left over. Status 1 (the stick
+//      refused) is an error as before. Anything else (a stage failed, also a data sequence
+//      error, rescue.cpp; a bad or short status; no answer) is a failed transfer: the USB
+//      host starts again, the sticks are found again and go back to their drives, still
+//      mounted, and the transfer is made again; at most 2 times a transfer, 4 times a stick
+//      (start switch SW_NORECOVER: none). If that does not bring it back, the stick is left
+//      out, its drive reports not ready (file calls fail at once), until it is unplugged;
+//      plugged in again it is set up afresh.
+//
+extern "C" bool __real_msch_xfer_cb(uint8_t dev_addr,uint8_t ep_addr,xfer_result_t event,uint32_t xferred_bytes);
+extern "C" bool __wrap_msch_xfer_cb(uint8_t dev_addr,uint8_t ep_addr,xfer_result_t event,uint32_t xferred_bytes) {
+    if (event != XFER_RESULT_SUCCESS && dev_addr < 32) msc_stage_failed |= 1u << dev_addr;
+    return __real_msch_xfer_cb(dev_addr,ep_addr,event,xferred_bytes);
+}
+
+static uint8_t wait_for_disk_io(BYTE pdrv) {
+    uint8_t dev_addr = msc_volume_dev_addr[pdrv];
+    uint32_t bit = dev_addr < 32 ? 1u << dev_addr : 0;
 #if NEO_STICK_TIMEOUT > 0
     uint64_t until = time_us_64() + (uint64_t)NEO_STICK_TIMEOUT * 1000;
+    bool stageFailed = false;
 #endif
-    while (msc_volume_busy[pdrv] && tuh_msc_mounted(msc_volume_dev_addr[pdrv])) {  // Give up if unplugged.
+    while (msc_volume_busy[pdrv] && tuh_msc_mounted(dev_addr)) {                // Give up if unplugged.
         tuh_task();
 #if NEO_STICK_TIMEOUT > 0
         RESCUEPoll();                                                           // (a wait with a limit)
-#endif
-#if NEO_STICK_TIMEOUT > 0
-        if (msc_volume_busy[pdrv] && time_us_64() > until) {
-            uint16_t vid = 0,pid = 0;
-            tuh_vid_pid_get(msc_volume_dev_addr[pdrv],&vid,&pid);
-            msc_volume_dead[pdrv] = true;
-            CONWriteString("USB Key %04x %04x: no answer, left out\r",vid,pid);
-            return;
+        if (!stageFailed && (msc_stage_failed & bit)) {                         // A stage failed: the status
+            stageFailed = true;                                                 // comes soon, or never (the
+            uint64_t soon = time_us_64() + 200000;                              // command stage)
+            if (soon < until) until = soon;
         }
+        if (msc_volume_busy[pdrv] && time_us_64() > until) return XR_TIMEOUT;
 #endif
     }
+    if (msc_volume_busy[pdrv]) return XR_TRANSPORT;                             // (unplugged)
+    return msc_volume_result[pdrv];
 }
 
 static bool disk_io_complete(uint8_t dev_addr, tuh_msc_complete_data_t const *cb_data) {
     BYTE pdrv = (BYTE)cb_data->user_arg;                                        // Drive passed as the user argument.
-    msc_volume_ok[pdrv] = (cb_data->csw->status == 0);                          // Did the device report success ?
+    msc_csw_t const *csw = cb_data->csw;
+    uint8_t r = XR_TRANSPORT;
+    if (csw->signature == MSC_CSW_SIGNATURE && csw->tag == cb_data->cbw->tag &&
+        !(dev_addr < 32 && (msc_stage_failed & (1u << dev_addr)))) {
+        if (csw->status == MSC_CSW_STATUS_PASSED && csw->data_residue == 0) r = XR_GOOD;
+        else if (csw->status == MSC_CSW_STATUS_FAILED) r = XR_DEVICE;
+    }
+    msc_volume_result[pdrv] = r;
     msc_volume_busy[pdrv] = false;
     return true;
 }
 
-static DRESULT disk_transfer_result(BYTE pdrv, bool submitted) {
-    if (!submitted) {                                                           // Could not even start the transfer.
-        msc_volume_busy[pdrv] = false;
+static bool _STORecover(BYTE pdrv) {                                            // USB again; the sticks back
+    if (recovering || PCLIsActive() || (RESCUESwitches() & SW_NORECOVER) || msc_volume_budget[pdrv] == 0) return false;
+    for (int v = 0;v < FF_VOLUMES;v++) {                                        // Each mounted stick by VID:PID
+        msc_volume_again[v] = 0;                                                // (two alike: they could swap
+        if (msc_volume_dev_addr[v] == 0) continue;                              // drives, so no recovery)
+        uint16_t vid = 0,pid = 0;
+        tuh_vid_pid_get(msc_volume_dev_addr[v],&vid,&pid);
+        msc_volume_again[v] = ((uint32_t)vid << 16) | pid;
+        for (int w = 0;w < v;w++) if (msc_volume_again[w] == msc_volume_again[v]) return false;
+    }
+    if (msc_volume_again[pdrv] == 0) return false;
+    msc_volume_budget[pdrv]--;
+    RESCUEMarkDev(RS_RECOVER,msc_volume_dev_addr[pdrv],pdrv);
+    recovering = true;
+    PCLHostRestart();                                                           // (their drives stay mounted)
+    uint64_t until = time_us_64() + 5000000;
+    bool waiting = true;
+    while (waiting && time_us_64() < until) {
+        tuh_task();
+        RESCUEPoll();
+        waiting = false;
+        for (int v = 0;v < FF_VOLUMES;v++) if (msc_volume_again[v] != 0) waiting = true;
+    }
+    recovering = false;
+    for (int v = 0;v < FF_VOLUMES;v++) {                                        // Not back: unmounted now
+        if (msc_volume_again[v] != 0) {
+            char drive_path[3] = "0:";
+            drive_path[0] += v;
+            f_unmount(drive_path);
+            msc_volume_again[v] = 0;
+            msc_volume_dev_addr[v] = 0;
+        }
+    }
+    bool ok = msc_volume_dev_addr[pdrv] != 0;
+    RESCUERecovered(ok);
+    return ok;
+}
+
+static DRESULT _STOTransfer(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count, bool write) {
+    for (int tries = 0;;tries++) {
+        if (msc_volume_dead[pdrv]) return RES_NOTRDY;
+        uint8_t const dev_addr = msc_volume_dev_addr[pdrv];
+        if (dev_addr == 0) return RES_NOTRDY;
+        uint8_t const lun = 0;
+        if (dev_addr < 32) msc_stage_failed &= ~(1u << dev_addr);
+        msc_volume_busy[pdrv] = true;msc_volume_result[pdrv] = XR_TRANSPORT;
+        bool submitted = write ? tuh_msc_write10(dev_addr, lun, buff, sector, (uint16_t)count, disk_io_complete, pdrv)
+                               : tuh_msc_read10(dev_addr, lun, buff, sector, (uint16_t)count, disk_io_complete, pdrv);
+        uint8_t r = submitted ? wait_for_disk_io(pdrv) : XR_TRANSPORT;
+        if (!submitted) msc_volume_busy[pdrv] = false;
+        if (r == XR_GOOD) return RES_OK;
+        if (r == XR_DEVICE || msc_volume_dev_addr[pdrv] == 0) return RES_ERROR; // (refused; unplugged)
+        if (tries < 2 && _STORecover(pdrv)) continue;
+        if (r == XR_TIMEOUT && msc_volume_dev_addr[pdrv] != 0) {
+            uint16_t vid = 0,pid = 0;
+            tuh_vid_pid_get(msc_volume_dev_addr[pdrv],&vid,&pid);
+            msc_volume_dead[pdrv] = true;
+            CONWriteString("USB Key %04x %04x: no answer, left out\r",vid,pid);
+        }
         return RES_ERROR;
     }
-    wait_for_disk_io(pdrv);
-    return (!msc_volume_busy[pdrv] && msc_volume_ok[pdrv]) ? RES_OK : RES_ERROR;
+}
+
+//
+//      Before a reset (main.cpp): each stick is asked to write its cache (SYNCHRONIZE CACHE,
+//      whatever it answers, 1 s at most), then 250 ms more. A stick that is still writing to
+//      its flash when the port is reset can lock up until its power goes.
+//
+static volatile bool flushBusy;
+static bool _STOFlushDone(uint8_t dev_addr, tuh_msc_complete_data_t const *cb_data) {
+    (void)dev_addr;(void)cb_data;
+    flushBusy = false;
+    return true;
+}
+
+void STOFlush(void) {
+    if (PCLIsActive()) return;
+    for (int vol = 0;vol < FF_VOLUMES;vol++) {
+        uint8_t a = msc_volume_dev_addr[vol];
+        if (a == 0 || msc_volume_dead[vol] || !tuh_msc_mounted(a)) continue;
+        msc_cbw_t cbw;
+        memset(&cbw,0,sizeof(cbw));
+        cbw.signature = MSC_CBW_SIGNATURE;cbw.tag = 0x54555342;
+        cbw.total_bytes = 0;cbw.dir = TUSB_DIR_OUT;cbw.cmd_len = 10;
+        cbw.command[0] = 0x35;                                                  // SYNCHRONIZE CACHE (10)
+        flushBusy = true;
+        if (!tuh_msc_scsi_command(a,&cbw,NULL,_STOFlushDone,0)) continue;
+        uint64_t until = time_us_64() + 1000000;
+        while (flushBusy && tuh_msc_mounted(a) && time_us_64() < until) tuh_task();
+    }
+    uint64_t until = time_us_64() + 250000;
+    while (time_us_64() < until) tuh_task();
 }
 
 DSTATUS disk_status(BYTE pdrv) {
@@ -275,23 +407,13 @@ DSTATUS disk_initialize(BYTE pdrv) {
 DRESULT disk_read(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count) {
     if (pdrv >= FF_VOLUMES) return RES_PARERR;
     if (PCLIsActive()) return (pdrv == 0 && pcl_disk && PCLDiskRead(buff, sector, count)) ? RES_OK : RES_ERROR;
-    if (msc_volume_dead[pdrv]) return RES_NOTRDY;
-    uint8_t const dev_addr = msc_volume_dev_addr[pdrv];
-    uint8_t const lun = 0;
-    msc_volume_busy[pdrv] = true;msc_volume_ok[pdrv] = false;
-    return disk_transfer_result(pdrv,
-                tuh_msc_read10(dev_addr, lun, buff, sector, (uint16_t)count, disk_io_complete, pdrv));
+    return _STOTransfer(pdrv, buff, sector, count, false);
 }
 
 DRESULT disk_write(BYTE pdrv, const BYTE *buff, LBA_t sector, UINT count) {
     if (pdrv >= FF_VOLUMES) return RES_PARERR;
     if (PCLIsActive()) return (pdrv == 0 && pcl_disk && PCLDiskWrite(buff, sector, count)) ? RES_OK : RES_ERROR;
-    if (msc_volume_dead[pdrv]) return RES_NOTRDY;
-    uint8_t const dev_addr = msc_volume_dev_addr[pdrv];
-    uint8_t const lun = 0;
-    msc_volume_busy[pdrv] = true;msc_volume_ok[pdrv] = false;
-    return disk_transfer_result(pdrv,
-                tuh_msc_write10(dev_addr, lun, buff, sector, (uint16_t)count, disk_io_complete, pdrv));
+    return _STOTransfer(pdrv, (BYTE *)buff, sector, count, true);
 }
 
 DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void *buff) {

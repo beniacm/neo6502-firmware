@@ -40,6 +40,9 @@
 #define RS_LADDER_HOST  23                                                      // nothing found: USB host again
 #define RS_LADDER_BOOT  24                                                      // still nothing: board restarted
 #define RS_LADDER_GIVE  25                                                      // given up: on without it
+#define RS_API          26                                                      // in an API call (info: group << 8 | function)
+#define RS_RECOVER      27                                                      // a stick transfer failed: USB again
+#define RS_LADDER_POWER 28                                                      // nothing: the hub's ports off and on
 
 #define RS_USB_DEVICE   0x20                                                    // USB: device descriptor read
 #define RS_USB_CONFIG   0x21                                                    // configuration descriptor read
@@ -63,8 +66,19 @@
 #define SW_NORESET      0x0008                                                  // no port reset before the host
 #define SW_NOWATCH      0x0010                                                  // the start is not watched
 #define SW_NOCLOSE      0x0020                                                  // a reset leaves the files open
+#define SW_SEQPANIC     0x0040                                                  // a data sequence error panics
+#define SW_NORECOVER    0x0080                                                  // a failed stick transfer: no USB again
 #define SW_SETTLE(s)    (((s) >> 8) & 0xF)                                      // wait before the host, x 100 ms
 #define SW_RESETLEN(s)  (((s) >> 12) & 0xF)                                     // port reset x 20 ms (0: 50 ms)
+#define SW_NOAPIWATCH   0x00010000                                              // API calls are not watched
+#define SW_PROBE        0x00020000                                              // PC link try also when USB expected
+#define SW_RESUME       0x00040000                                              // resume (K, 20 ms) before the port reset
+#define SW_SIERESET     0x00080000                                              // root port reset by the controller too
+#define SW_AFTER(s)     (((s) >> 20) & 0xF)                                     // wait after the port reset, x 100 ms
+#define SW_NOPOWER      0x01000000                                              // ladder: no hub port power cycle
+#define SW_NOSYNC       0x02000000                                              // a reset: no stick cache flush first
+#define SW_RESETLONG    0x04000000                                              // port reset length in 100 ms steps
+#define SW_NOPARK       0x08000000                                              // a restart leaves the port as it is
 
 #define OUT_STICK       1                                                       // How a start ended (history):
 #define OUT_STICK_HOST  2                                                       // the stick mounted at once, after
@@ -94,12 +108,16 @@ uint8_t RESCUEDevices(void);                                                    
 bool RESCUELadder(void);                                                        // True: the host started again
 void RESCUEStickMounted(void);
 void RESCUEUSBDone(bool stick,bool pclink);
+void RESCUEHostIrq(bool host);                                                  // the next USB interrupt is the host's
+bool RESCUEParked(void);                                                        // the last restart held the port in reset
+void RESCUERecovered(bool ok);                                                  // a stick recovery, and how it went
+extern volatile uint8_t rescueApi;                                              // API calls are watched
 #ifdef __cplusplus
 }
 #endif
 static inline void RESCUECommand(uint8_t group,uint8_t function,bool done,uint8_t error) {
-    if (rescueStarting) _RESCUECommand(group,function,done,error);              // The kernel's start
-}                                                                               // (dispatch.cpp)
+    if (rescueStarting | rescueApi) _RESCUECommand(group,function,done,error);  // The kernel's start, and
+}                                                                               // each API call (dispatch.cpp)
 #else
 #define RESCUE_BUILT 0
 static inline void RESCUEMark(int stage) { (void)stage; }
@@ -117,12 +135,15 @@ static inline uint8_t RESCUEDevices(void) { return 0; }
 static inline bool RESCUELadder(void) { return false; }
 static inline void RESCUEStickMounted(void) {}
 static inline void RESCUEUSBDone(bool stick,bool pclink) { (void)stick;(void)pclink; }
+static inline void RESCUEHostIrq(bool host) { (void)host; }
+static inline bool RESCUEParked(void) { return false; }
+static inline void RESCUERecovered(bool ok) { (void)ok; }
 #endif
 
 #ifdef __cplusplus
 extern "C"
 #endif
-bool RESCUEInformation(uint8_t which,uint8_t *p);                               // API 1,14 parts 3..23
+bool RESCUEInformation(uint8_t which,uint8_t *p);                               // API 1,14 parts 3..24
 #ifdef __cplusplus
 extern "C"
 #endif

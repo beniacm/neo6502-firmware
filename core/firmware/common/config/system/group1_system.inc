@@ -116,7 +116,8 @@ GROUP 1 System
         timer pool entries, USB stick logical units, USB serial device and adapter FIFOs in 16 bytes, in Parameters:0..7.
         3..5: why the board restarted before this start, if it did (all 0 if not). 3: the cause in Parameters:0 (1 hard
         fault, 2 watchdog, 3 core 0 hung, 4 panic), Parameters:1 bit 0 the core, bit 1 after the program had started, bit
-        7 built in, the failed starts in a row in Parameters:2, Parameters:3 1 while this start is still watched, and the
+        7 built in, the failed starts in a row in Parameters:2, Parameters:3 bit 0 this start is still watched, bit 1 API
+        calls are watched (one that does not come back in 30 s, and polls nothing, restarts the board: cause 3), and the
         last mark in Parameters:4..7 (two bytes the stage gives, then the USB device address, then the stage). 4: the pc in
         Parameters:0..3 and lr in Parameters:4..7 (for a panic: its text's address and its caller). 5: the marked USB
         device's VID (Parameters:2,3) and PID (Parameters:0,1), and the last USB control request in Parameters:4..7.
@@ -126,11 +127,17 @@ GROUP 1 System
         parts (8 and 9 the newest): how it ended (1 stick mounted, 2 after the USB host started again, 3 after board
         restarts, 4 given up without the stick or devices it had before, 5 nothing missing, 6 PC link, 7 it restarted the
         board to recover, 8 it failed: hard fault, watchdog, hang or panic), the USB devices mounted (for 8: the cause),
-        the port's lines (bits 0,1 D+ and D- before its reset, 2,3 during, 4,5 after, bit 7 reset done), the recovery
-        (bits 0..3 board restarts so far, bit 4 the host started again), the time until the stick mounted in 10 ms
-        ($FFFF: not), the USB control requests sent, then in the second part the last mark and the last control request
-        (address, request, value). The emulator gives 0 for what it does not have. Sets the error flag for any other
-        number.
+        the port's lines (bits 0,1 D+ and D- before its reset, 2,3 during, 4,5 after, bit 6 held in reset through the
+        restart, bit 7 reset done), the recovery (bits 0..3 board restarts so far, bit 4 the host started again, bit 5
+        the hub's ports switched off and on), the time until the stick mounted in 10 ms ($FFFF: not; for 8: the panic
+        text's first two characters, else the pc's low 16 bits), the USB control requests sent (for 8: lr's low 16
+        bits), then in the second part the last mark and the last control request (address, request, value). 24: the USB
+        host's interrupt in this start: data sequence errors in Parameters:0,1 (each one now fails the transfer instead
+        of a panic), stick recoveries that brought the stick back in Parameter:2 and that did not in Parameter:3,
+        connect interrupts in Parameter:4, Parameter:5 bits 0,1 the speed at the last of them (0 none, 1 low, 2 full),
+        bits 2,3 the line state now, bit 6 the port was held in reset through the restart, bit 7 the interrupt is
+        wrapped, the device address and endpoint of the last sequence error in Parameters:6,7. The emulator gives 0
+        for what it does not have. Sets the error flag for any other number.
 
     FUNCTION 15 Start Switches
         *DERROR = BLDStartSwitches(DPARAMS) ? 0 : 1;
@@ -140,6 +147,13 @@ GROUP 1 System
         history of starts (function 14 parts 8..23). They come back in Parameters:0..3, with 1 in Parameter:4. Bits: 0 no
         PC link try at start, 1 USB sticks mounted inside the USB callback, 2 no recovery when USB stays silent after a
         restart, 3 no reset of the USB port before the host starts, 4 the start not watched (no restart when it hangs),
-        5 a system reset (function 7) leaves the files as they are (does not close them first), 8..11 a wait before the host starts in 100 ms, 12..15 the port reset's length in 20 ms (0: 50 ms). Sets the error
+        5 a system reset (function 7) leaves the files as they are (does not close them first), 6 a USB data sequence
+        error panics (as TinyUSB does), 7 no recovery of a failed stick transfer, 8..11 a wait before the port reset in
+        100 ms, 12..15 the port reset's length in 20 ms (0: 50 ms), 16 API calls not watched, 17 the PC link try also
+        after a restart that had USB devices (otherwise left out then), 18 a resume (K, 20 ms) before the port reset,
+        19 the USB controller resets the port too when it finds a device, 20..23 a wait after the port reset in 100 ms,
+        24 no hub port power cycle in the recovery, 25 a system reset does not ask the sticks to write their caches,
+        26 the port reset's length in 100 ms steps, 27 a restart of the firmware's own does not hold the port in reset
+        until the host starts again. Sets the error
         flag if the firmware has none (the emulator).
         
