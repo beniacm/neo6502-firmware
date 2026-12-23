@@ -32,7 +32,7 @@ extern char __HeapLimit;                                                        
 static char *heapNext = NULL;
 static char *heapLast = NULL;                                                   // The last block given
 
-void *malloc(size_t size) {                                                     // Block: 4 spare, 4 size, data
+static void *_HEAPGive(size_t size) {                                           // Block: 4 spare, 4 size, data
     uint32_t irq = save_and_disable_interrupts();
     if (heapNext == NULL) heapNext = (char *)(((uintptr_t)&__end__ + 7) & ~(uintptr_t)7);
     void *p = NULL;
@@ -49,6 +49,10 @@ void *malloc(size_t size) {                                                     
     return p;
 }
 
+void *malloc(size_t size) {
+    return _HEAPGive(size);
+}
+
 void free(void *p) {
     if (p == NULL) return;
     uint32_t irq = save_and_disable_interrupts();
@@ -60,8 +64,9 @@ void free(void *p) {
 
 void *calloc(size_t n,size_t size) {
     if (size != 0 && n > 0x40000 / size) return NULL;
-    void *p = malloc(n * size);
-    if (p != NULL) memset(p,0,n * size);
+    void *p = _HEAPGive(n * size);                                              // Not malloc: GCC makes
+    if (p != NULL) memset(p,0,n * size);                                        // malloc + memset into a
+                                                                                // call of calloc, itself
     return p;
 }
 
