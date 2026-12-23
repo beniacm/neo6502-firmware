@@ -101,4 +101,17 @@ GROUP 1 System
         Parameters:4..7, both 32 bits, low byte first. Time the 6502 spends held up does not count as cycles.
         Together they let a program run at the speed of a slower machine: the 6502 does as many cycles of work
         as the other machine would have, then waits until that machine would have finished.
+
+    FUNCTION 14 Build Information
+        *DERROR = BLDInformation(DPARAMS[0],DPARAMS) ? 0 : 1;
+    DOCUMENTATION
+        Tells which build of the firmware this is, and how much room it has, by Parameter:0 (all values low byte first).
+        0: the store's size in bytes in Parameters:0..3, the build switches in Parameters:4,5 (bit 0 own strtod, 1 FatFs
+        tiny, 2 sound code in flash, 3 code to flash, 4 simple heap, 5 sound over HDMI, 6 PC link overlay, 7 USB sticks
+        mounted outside the USB callbacks, 12 the USB port is a PC link now, 15 the emulator), and the heap left after
+        start in Parameters:6,7. 1: the deepest the stacks have been, in bytes: core 0's in Parameters:0,1 and its size in
+        Parameters:2,3, core 1's in Parameters:4,5 and its size in Parameters:6,7 (more than the size: it went into the
+        spare memory below). 2: DVI line buffers, UART and USB serial adapter receive buffers in 256 bytes, FatFs drives,
+        timer pool entries, USB stick logical units, USB serial device and adapter FIFOs in 16 bytes, in Parameters:0..7.
+        The emulator gives 0 for what it does not have. Sets the error flag for any other number.
         

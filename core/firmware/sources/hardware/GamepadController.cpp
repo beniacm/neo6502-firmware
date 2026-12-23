@@ -159,7 +159,7 @@ bool GamepadController::add(uint16_t vid, uint16_t pid, uint8_t dev_addr, uint8_
 	}
 
 	auto driver_found = old_gamepad_count < m_gamepads.size();
-	CONWriteString(driver_found ? "Gamepad driver found":"No driver found for");
+	for (const char *m = driver_found ? "Gamepad driver found":"No driver found for";*m != '\0';m++) CONWrite(*m);	// (no printf: this runs in TinyUSB's callback)
 	CONWriteHex(vid);CONWriteHex(pid);CONWrite('\r');
 	return true;
 }

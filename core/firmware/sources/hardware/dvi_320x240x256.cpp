@@ -523,6 +523,7 @@ void DVIStart(void) {
 	dvi_init(&dvi0,lockTmds,lockColour);                                        // Initialise DVI. 
 	HDMISoundInit(&dvi0);                                                       // Sound over HDMI: ready, and off
 
+	BLDPaintStack(1);                                                           // For API 1,14's stack depth
 	multicore_launch_core1(core1_main);                               			// Start DVI worker core (RP2040 core 1)
 }
 

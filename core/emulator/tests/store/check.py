@@ -31,7 +31,7 @@ for k, (r, w) in enumerate(zip(ranges, expect)):
     bad += not ok
     print(f"range {r[0]} ({names[r[0]]}{', '+labels[k] if labels[k] else ''}): error {r[1]} ${r[2]:05X}..${r[3]:05X} {'pass' if ok else 'FAIL, wanted %r' % (w,)}")
 if len(ranges) != len(expect): bad += 1; print("FAIL: ranges logged", len(ranges))
-CHECKS = 53                                                # storetest.asm's checks
+CHECKS = 54                                                # storetest.asm's checks
 if checks != CHECKS: bad += 1; print(f"FAIL: {checks} checks logged, wanted {CHECKS}")
 hdr = d[0x180:0x184]
 print("gfx header read through the store:", hdr.hex(), "file:", g[:4].hex(), 'pass' if hdr == g[:4] else 'FAIL')

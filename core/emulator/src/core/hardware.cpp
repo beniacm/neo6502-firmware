@@ -174,6 +174,23 @@ void RNDLayerRestored(void) {
 //
 // *******************************************************************************************************************************
 
+//
+//		API 1,14: the emulator has the store and nothing else of the firmware's build.
+//
+bool BLDInformation(uint8_t which,uint8_t *p) {
+	if (which > 2) return false;
+	for (int i = 0;i < 8;i++) p[i] = 0;
+	if (which == 0) {
+		uint32_t s = STORE_SIZE;
+		p[0] = s & 0xFF;p[1] = (s >> 8) & 0xFF;p[2] = (s >> 16) & 0xFF;p[3] = s >> 24;
+		p[5] = 0x80;																// Bit 15: the emulator
+	}
+	return true;
+}
+
+void BLDPaintStack(int core) {
+}
+
 static uint8_t *flashStore = NULL;
 
 const uint8_t *FLSStore(void) {

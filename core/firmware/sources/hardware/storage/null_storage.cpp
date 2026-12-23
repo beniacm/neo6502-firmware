@@ -21,6 +21,9 @@ void STOInitialise(void) {
 void STOSynchronise(void) {    
 }
 
+void STOPoll(void) {
+}
+
 DSTATUS disk_status(BYTE pdrv) {
     return 0;
 }

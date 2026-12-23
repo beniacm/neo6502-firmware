@@ -502,6 +502,31 @@ start   sei
         lda diff
         jsr okz             ; check 53: not after mode 7 has ended
 
+; ---- 11. API 1,14: the build. Part 0: the store's size (as range 0) and bit 15 on the
+;      emulator; part 3 is not there (error)
+        stz PAR+0
+        #api 1,14
+        lda ERR
+        bne +
+        lda PAR+0
+        ora PAR+1
+        bne +
+        lda PAR+2
+        cmp #2              ; $20000
+        bne +
+        lda PAR+3
+        bne +
+        lda PAR+5
+        and #$80
+        eor #$80
+        bne +
+        lda #3
+        sta PAR+0
+        #api 1,14
+        lda ERR
+        eor #1
++       jsr okz             ; check 54: build information
+
 ; ---- done: save the log and reset
         lda #<fname
         sta PAR+0

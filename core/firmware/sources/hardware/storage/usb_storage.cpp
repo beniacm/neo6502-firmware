@@ -77,12 +77,46 @@ void STOSynchronise(void) {
 //
 // ***************************************************************************************
 
+//
+//      Mounting reads the stick, and a read waits for USB with tuh_task(), which can call
+//      any callback again. So (NEO_DEFER_MOUNT) the callback only notes the stick, and
+//      STOPoll() mounts it from the main loop's USB poll, outside TinyUSB's callbacks
+//      (core 0's stack is 2 KB). Otherwise it is mounted in the callback, as before.
+//
+static void _STOMount(uint8_t dev_addr);
+#if NEO_DEFER_MOUNT
+static volatile uint32_t mountWanted = 0;                                       // Bit n: device n waits to be mounted
+static bool mounting = false;
+#endif
+
 bool inquiry_complete_cb(uint8_t dev_addr, tuh_msc_complete_data_t const *cb_data) {
     if (cb_data->csw->status != 0) {
         //CONWriteString("MSC SCSI inquiry failed\r\n");
         return false;
     }
+#if NEO_DEFER_MOUNT
+    if (dev_addr < 32) mountWanted |= 1u << dev_addr;
+#else
+    _STOMount(dev_addr);
+#endif
+    return true;
+}
 
+void STOPoll(void) {
+#if NEO_DEFER_MOUNT
+    if (mountWanted == 0 || mounting || PCLIsActive()) return;
+    mounting = true;                                                            // (a mount polls USB itself)
+    for (uint8_t a = 1;a < 32;a++) {
+        if (mountWanted & (1u << a)) {
+            mountWanted &= ~(1u << a);
+            if (tuh_msc_mounted(a)) _STOMount(a);                               // Still there ?
+        }
+    }
+    mounting = false;
+#endif
+}
+
+static void _STOMount(uint8_t dev_addr) {
     uint16_t vid, pid;
     tuh_vid_pid_get(dev_addr, &vid, &pid);
     CONWriteString("USB Key found %04x %04x\r",vid,pid);
@@ -93,7 +127,7 @@ bool inquiry_complete_cb(uint8_t dev_addr, tuh_msc_complete_data_t const *cb_dat
     }
     if (vol < 0) {
         CONWriteString("No free drive\r");
-        return false;
+        return;
     }
     msc_volume_dev_addr[vol] = dev_addr;                                        // Claim it before mounting (disk_ functions use it)
     char drive_path[3] = "0:";
@@ -102,18 +136,21 @@ bool inquiry_complete_cb(uint8_t dev_addr, tuh_msc_complete_data_t const *cb_dat
     if (result != FR_OK) {
         // CONWriteString("MSC filesystem mount failed\r\n");
         msc_volume_dev_addr[vol] = 0;
-        return false;
+        return;
     }
 
-    char s[2];
-    if (FR_OK != f_getcwd(s, 2)) {
-        f_chdrive(drive_path);
+#if FF_VOLUMES >= 2                                                             // The new stick is the current drive.
+    f_chdrive(drive_path);                                                      // (This was "if f_getcwd(s,2) fails",
+    f_chdir("/");                                                               // which it always does with 2 drives
+#else                                                                           // or more: the drive prefix does not
+    char s[2];                                                                  // fit; it read the old drive's
+    if (FR_OK != f_getcwd(s, 2)) {                                              // directories first, on 400 bytes of
+        f_chdrive(drive_path);                                                  // stack.)
         f_chdir("/");
     }
+#endif
 
     msc_inquiry_complete = true;
-
-    return true;
 }
 
 // ***************************************************************************************
@@ -129,6 +166,9 @@ void tuh_msc_mount_cb(uint8_t dev_addr) {
 }
 
 void tuh_msc_umount_cb(uint8_t dev_addr) {
+#if NEO_DEFER_MOUNT
+    if (dev_addr < 32) mountWanted &= ~(1u << dev_addr);                        // Gone before it was mounted
+#endif
     for (int vol = 0;vol < FF_VOLUMES;vol++) {
         if (msc_volume_dev_addr[vol] == dev_addr) {
             char drive_path[3] = "0:";

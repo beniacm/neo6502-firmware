@@ -3,7 +3,7 @@
 #   run.sh [emulator] [base emulator]
 # 1. storetest.asm: copy in, copy out, swap (also of the calling code), the bounds checks,
 #    the ranges, blitter pages 82,83 (37-43), and the mode 8 window tables that the firmware
-#    writes into the video RAM each frame (44-49), and mode 7's table likewise (50-53); it
+#    writes into the video RAM each frame (44-49), and mode 7's table likewise (50-53), API 1,14 (54); it
 #    writes STORE.RES, which check.py checks.
 # 2. If a base emulator (one built without the store) is given: reg.bsc, drawing, a .gfx
 #    file, tiles and sprites, recorded for 400 frames by both; every frame must be the same.

@@ -548,8 +548,8 @@ int16_t SNDGetNextSample(void) {
 
 // ***************************************************************************************
 //
-//      Start a note on a voice. The new voice is made aside and put in place with the
-//      sample interrupt shut out, since that works on the voices too.
+//      Start a note on a voice. The voice is made in place with the sample interrupt shut
+//      out, since that works on the voices too.
 //
 // ***************************************************************************************
 
@@ -561,58 +561,67 @@ static void _SNDSetLevel(VOICE *v) {
 
 static void _SNDStart(VOICE *v,const uint8_t *inst,int32_t pitch,int volume,int pan) {
     static const uint8_t plain[16] = { 0,0x00,0xF1,128,0,0,0,0,0,0,0,0,0,0,255,0 };
-    VOICE n;
     if (inst == NULL) inst = plain;
-    memset(&n,0,sizeof(n));
-    n.wave = (inst[0] & 7) + 1;
-    if (n.wave > W_SAMPLE) n.wave = W_PULSE;
-    n.envState = E_ATTACK;
-    n.attackStep = attackTable[inst[1] >> 4];
-    n.decayK = decayTable[inst[1] & 15];
-    n.sustain = (inst[2] >> 4) * (ENV_MAX / 15);
-    n.releaseK = decayTable[inst[2] & 15];
-    n.dutyBase = (inst[3] != 0) ? inst[3] : 128;
-    n.duty = (uint32_t)n.dutyBase << 24;
-    n.dutyDepth = inst[4] & 0x7F;
-    n.dutyStep = (inst[5] * 4194) >> 10;
-    n.dutyPhase = 0x4000;
-    n.vibDepth = inst[6];
-    n.vibStep = (inst[7] * 16777) >> 10;
-    n.vibDelay = inst[8] * 10;
-    n.vibPhase = 0x4000;
-    n.arp = inst[9];
-    n.arpTime = (inst[10] != 0) ? inst[10] : 20;
-    n.sweep = ((int16_t)(inst[11] | (inst[12] << 8)) * 4194) >> 10;
-    pan += (int8_t)inst[13];
-    n.pan = (pan < -128) ? -128 : (pan > 127) ? 127 : pan;
-    n.instVolume = (inst[14] != 0) ? inst[14] : 255;
-    n.volume = (volume > 127) ? 127 : volume;
-    _SNDSetLevel(&n);
-    n.lfsr = 0x2545F491;
-    n.owner = 1;
-    if (n.wave == W_SAMPLE) {
-        uint32_t available,length = _SNDGet24(inst+19),loop = _SNDGet24(inst+22),rate = inst[25] | (inst[26] << 8);
-        n.data = (const int8_t *)_SNDFar(inst[18],inst[16] | (inst[17] << 8),&available);
+    uint8_t wave = (inst[0] & 7) + 1;
+    if (wave > W_SAMPLE) wave = W_PULSE;
+    const int8_t *data = NULL;
+    uint32_t length = 0,loop = 0,rate = 0;
+    if (wave == W_SAMPLE) {                                                         // A sample that is not there: the
+        uint32_t available;                                                         // voice is left as it is
+        length = _SNDGet24(inst+19);loop = _SNDGet24(inst+22);rate = inst[25] | (inst[26] << 8);
+        data = (const int8_t *)_SNDFar(inst[18],inst[16] | (inst[17] << 8),&available);
+        if (data == NULL) return;
         if (length > available) length = available;
-        if (n.data == NULL || length < 2 || rate == 0) return;
+        if (length < 2 || rate == 0) return;
         if (rate > 48000) rate = 48000;
-        n.end = length;
-        n.loopLen = (loop < length) ? length - loop : 0;
-        n.base = (rate << 16) / sampleRate;
+    }
+    uint32_t lock = SNDLock();                                                      // Made in place, the sample
+    uint8_t oldWave = v->wave;                                                      // interrupt shut out (no copy
+    decltype(v->amp) oldAmp = v->amp;                                               // on the stack: this also runs
+    decltype(v->phase) oldPhase = v->phase;                                         // in that interrupt)
+    VOICE *n = v;
+    memset(n,0,sizeof(*n));
+    n->wave = wave;
+    n->envState = E_ATTACK;
+    n->attackStep = attackTable[inst[1] >> 4];
+    n->decayK = decayTable[inst[1] & 15];
+    n->sustain = (inst[2] >> 4) * (ENV_MAX / 15);
+    n->releaseK = decayTable[inst[2] & 15];
+    n->dutyBase = (inst[3] != 0) ? inst[3] : 128;
+    n->duty = (uint32_t)n->dutyBase << 24;
+    n->dutyDepth = inst[4] & 0x7F;
+    n->dutyStep = (inst[5] * 4194) >> 10;
+    n->dutyPhase = 0x4000;
+    n->vibDepth = inst[6];
+    n->vibStep = (inst[7] * 16777) >> 10;
+    n->vibDelay = inst[8] * 10;
+    n->vibPhase = 0x4000;
+    n->arp = inst[9];
+    n->arpTime = (inst[10] != 0) ? inst[10] : 20;
+    n->sweep = ((int16_t)(inst[11] | (inst[12] << 8)) * 4194) >> 10;
+    pan += (int8_t)inst[13];
+    n->pan = (pan < -128) ? -128 : (pan > 127) ? 127 : pan;
+    n->instVolume = (inst[14] != 0) ? inst[14] : 255;
+    n->volume = (volume > 127) ? 127 : volume;
+    _SNDSetLevel(n);
+    n->lfsr = 0x2545F491;
+    n->owner = 1;
+    if (wave == W_SAMPLE) {
+        n->data = data;
+        n->end = length;
+        n->loopLen = (loop < length) ? length - loop : 0;
+        n->base = (rate << 16) / sampleRate;
         if ((inst[1] >> 4) == 0) {                                                  // Attack 0: at once, for drums
-            n.env = ENV_MAX;n.envState = E_DECAY;
-            n.amp = n.ampTarget = n.level;
+            n->env = ENV_MAX;n->envState = E_DECAY;
+            n->amp = n->ampTarget = n->level;
         }
     }
-    n.pitch = pitch;n.lastPitch = pitch;
-    _SNDSetPitch(&n,pitch);
-
-    uint32_t lock = SNDLock();
-    if (n.wave != W_SAMPLE && v->wave != W_OFF) {                                   // Take over what is sounding
-        n.amp = v->amp;
-        if (v->wave != W_SAMPLE) n.phase = v->phase;
+    n->pitch = pitch;n->lastPitch = pitch;
+    _SNDSetPitch(n,pitch);
+    if (wave != W_SAMPLE && oldWave != W_OFF) {                                     // Take over what is sounding
+        n->amp = oldAmp;
+        if (oldWave != W_SAMPLE) n->phase = oldPhase;
     }
-    *v = n;
     SNDUnlock(lock);
 }
 

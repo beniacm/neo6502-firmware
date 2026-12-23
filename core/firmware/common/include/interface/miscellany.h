@@ -15,6 +15,7 @@
 
 void STOInitialise(void);
 void STOSynchronise(void);
+void STOPoll(void);																// Work kept from USB callbacks
 
 void LOGDrawLogo(void);
 

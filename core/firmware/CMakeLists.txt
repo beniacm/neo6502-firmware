@@ -65,6 +65,8 @@ add_compile_definitions(STORE_SIZE=${NEO_STORE_SIZE})
 #                       one of them runs after start (sources/linker_pcl, pclink.cpp)
 #   NEO_MSC_MAXLUN      logical units TinyUSB keeps a size for, per stick (it sets up, and the
 #                       firmware mounts, LUN 0 only; TinyUSB's default is 4)
+#   NEO_DEFER_MOUNT     a USB stick is mounted from the main loop's USB poll, not inside
+#                       TinyUSB's callback (a mount polls USB again: core 0's stack)
 #   NEO_ALARMS          SDK timer pool entries (a 50 Hz tick and one sleep at a time; a
 #                       sleep with the pool full waits without it)
 # These change what a program or the screen can do; they are off (as before) by default:
@@ -83,12 +85,13 @@ option(NEO_CODE_TO_FLASH "RAM code called only from flash goes to flash" ON)
 option(NEO_SIMPLE_HEAP "Heap that only gives" ON)
 option(NEO_HDMI_SOUND "Sound over HDMI" ON)
 option(NEO_PCL_OVERLAY "USB device and host share RAM" ON)
+option(NEO_DEFER_MOUNT "Mount USB sticks outside TinyUSB's callbacks" ON)
 set(NEO_ALARMS 4 CACHE STRING "SDK timer pool entries")
 set(NEO_MSC_MAXLUN 1 CACHE STRING "USB stick logical units kept")
 set(NEO_TMDS_BUFFERS 3 CACHE STRING "DVI line buffers")
 set(NEO_UART_RX 2048 CACHE STRING "UART receive buffer bytes")
 set(NEO_USBS_RX 2048 CACHE STRING "USB serial adapter receive buffer bytes")
-foreach(v NEO_OWN_STRTOD NEO_FS_TINY NEO_SOUND_IN_FLASH NEO_SIMPLE_HEAP NEO_HDMI_SOUND NEO_PCL_OVERLAY)
+foreach(v NEO_OWN_STRTOD NEO_FS_TINY NEO_SOUND_IN_FLASH NEO_SIMPLE_HEAP NEO_HDMI_SOUND NEO_PCL_OVERLAY NEO_DEFER_MOUNT NEO_CODE_TO_FLASH)
     if(${v})
         add_compile_definitions(${v}=1)
     else()

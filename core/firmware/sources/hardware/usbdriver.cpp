@@ -190,8 +190,9 @@ uint32_t GMPReadDigitalController(uint8_t index) {
 void __time_critical_func(KBDSync)(void) {
     if (PCLIsActive()) {                                                        // Device on a PC
         PCLSync();
-    } else if (tuh_task_event_ready()) {
-      tuh_task_ext(0, false);
+    } else {
+      if (tuh_task_event_ready()) tuh_task_ext(0, false);
+      STOPoll();                                                                // A stick to mount, outside the callbacks
     }
     
     KBDCheckTimer();

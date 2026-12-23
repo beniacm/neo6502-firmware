@@ -35,7 +35,7 @@ target_sources(firmware PRIVATE main.cpp
     hardware/layers/lay8.c hardware/layers/lay8_kernel.S
     hardware/usbdriver.cpp  hardware/timer.cpp  hardware/sound.cpp
     hardware/fileimplementation.cpp hardware/flashstore.cpp hardware/tick.cpp hardware/serial.cpp hardware/ports.cpp hardware/usbserial.cpp hardware/pclink.cpp
-    hardware/GamepadController.cpp ${PADSOURCES} hardware/cxxruntime.cpp
+    hardware/GamepadController.cpp ${PADSOURCES} hardware/cxxruntime.cpp hardware/buildinfo.cpp
     ${COMMONSRC}/strtod.c hardware/heap.c
 
     #

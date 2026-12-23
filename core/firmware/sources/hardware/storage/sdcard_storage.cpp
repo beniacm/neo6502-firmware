@@ -37,6 +37,9 @@ void STOSynchronise(void) {
     CONWriteString("SDCard Storage\r");
 }
 
+void STOPoll(void) {
+}
+
 // Hardware Configuration of SPI "objects"
 // Note: multiple SD cards can be driven by one SPI if they use different slave
 // selects.

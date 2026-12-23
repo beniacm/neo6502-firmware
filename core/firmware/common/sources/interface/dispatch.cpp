@@ -91,6 +91,13 @@ void DSPReset(void) {
 	CONWrite(0x80+3);                                                           // Yellow text
 	for (int i = 0;i < 19;i++) CONWrite(19); 
 	const char *c = bootString;
+#ifdef PICO
+	while (*c != '\0' && *c != '\r') CONWrite(*c++);							// The build after the version:
+	{	uint8_t p[8];																// store size, switches (API 1,14)
+		BLDInformation(0,p);
+		CONWriteString(" %luk/%02x%02x",(unsigned long)((p[0] | (p[1] << 8) | (p[2] << 16)) / 1024),p[5],p[4]);
+	}
+#endif
 	while (*c != '\0') CONWrite(*c++);	
 	
 	KBDInitialise();                                                            // Initialise keyboard & USB system.

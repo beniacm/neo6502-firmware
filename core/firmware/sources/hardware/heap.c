@@ -79,4 +79,16 @@ void _free_r(struct _reent *r,void *p) { (void)r;free(p); }
 void *_calloc_r(struct _reent *r,size_t n,size_t size) { (void)r;return calloc(n,size); }
 void *_realloc_r(struct _reent *r,void *p,size_t size) { (void)r;return realloc(p,size); }
 
+//
+//      What is left (API 1,14): after start nothing more is taken.
+//
+size_t NEOHeapLeft(void) {
+    if (heapNext == NULL) return (size_t)(&__HeapLimit - &__end__);
+    return (size_t)(&__HeapLimit - heapNext);
+}
+
+#else
+#include <stddef.h>
+size_t NEOHeapLeft(void) { return 0xFFFF; }                                     // (not known with newlib's)
 #endif
+
