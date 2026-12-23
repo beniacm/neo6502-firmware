@@ -42,12 +42,12 @@ pico_sdk_init()
 
 add_compile_options(-Wall -Werror -O2)
 
-# The unified store's size (interface/memory.h). 128k (0x20000) fits with the defaults
-# below (472 bytes over the heap guard), thanks to NEO_PCL_OVERLAY; the default stays 122k
-# until the overlay has been tried on the board (PC link and USB host both):
-#   cmake -DNEO_STORE_SIZE=0x20000
+# The unified store's size (interface/memory.h): 128k (0x20000), which fits with the defaults
+# below (436 bytes over the heap guard) thanks to NEO_PCL_OVERLAY; run on the board in both
+# USB set-ups (PC link and USB host). Smaller for a build with switches set back, e.g.
+#   cmake -DNEO_STORE_SIZE=0x1E800 -DNEO_PCL_OVERLAY=OFF
 # The linker refuses a build that leaves too little heap (sources/CMakeLists.txt).
-set(NEO_STORE_SIZE 0x1E800 CACHE STRING "Unified store bytes")
+set(NEO_STORE_SIZE 0x20000 CACHE STRING "Unified store bytes")
 add_compile_definitions(STORE_SIZE=${NEO_STORE_SIZE})
 
 # RAM for the 128k store. Each of these can be set back (e.g. -DNEO_FS_TINY=0) to find a fault
