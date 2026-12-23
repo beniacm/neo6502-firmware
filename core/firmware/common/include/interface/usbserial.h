@@ -20,6 +20,7 @@ uint16_t USBSAvailable(void);  													// Bytes waiting
 uint16_t USBSRead(uint8_t *data,uint16_t size);  								// Read up to size bytes
 bool PCLIsActive(void);  														// PC link (USB device mode) ?
 void PCLInitialise(void);  														// Choose device or host role
+void PCLHostRestart(void);  													// The USB host again (rescue.cpp)
 void PCLSync(void);  															// Poll the PC link
 uint32_t PCLDiskSize(void);  													// The PC's disk, in sectors
 bool PCLDiskRead(uint8_t *buffer,uint32_t lba,uint32_t count);

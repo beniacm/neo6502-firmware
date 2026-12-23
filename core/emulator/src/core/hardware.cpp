@@ -176,10 +176,10 @@ void RNDLayerRestored(void) {
 
 //
 //		API 1,14: the emulator has the store and nothing else of the firmware's build
-//		(parts 3..5, the last restart: none).
+//		(parts 3..23, the last restart and the history of starts: none).
 //
 bool BLDInformation(uint8_t which,uint8_t *p) {
-	if (which > 5) return false;
+	if (which > 23) return false;
 	for (int i = 0;i < 8;i++) p[i] = 0;
 	if (which == 0) {
 		uint32_t s = STORE_SIZE;
@@ -190,6 +190,11 @@ bool BLDInformation(uint8_t which,uint8_t *p) {
 }
 
 void BLDPaintStack(int core) {
+}
+
+bool BLDStartSwitches(uint8_t *p) {													// API 1,15: no start switches
+	for (int i = 0;i < 8;i++) p[i] = 0;
+	return false;
 }
 
 static uint8_t *flashStore = NULL;

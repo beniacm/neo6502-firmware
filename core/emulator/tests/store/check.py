@@ -37,7 +37,7 @@ hdr = d[0x180:0x184]
 print("gfx header read through the store:", hdr.hex(), "file:", g[:4].hex(), 'pass' if hdr == g[:4] else 'FAIL')
 bad += hdr != g[:4]
 print(f"store size {S} bytes")
-b = d[0x1C0:0x1F0]                                         # API 1,14 parts 0..5, at the end
+b = d[0x1C0:0x200]                                         # API 1,14 parts 0..7, at the end
 w = lambda o: b[o] | (b[o+1] << 8)
 print(f"build (API 1,14): store {int.from_bytes(b[0:4],'little')} bytes, switches ${w(4):04X}, heap left {w(6)};"
       f" stacks: core 0 {w(8)} of {w(10)}, core 1 {w(12)} of {w(14)};"
@@ -51,4 +51,7 @@ print(f"last restart (API 1,14 parts 3..5): {causes.get(b[24], b[24])}"
       f" mark ${l(28):08X} (stage {l(28) >> 24}, device {(l(28) >> 16) & 0xFF}, info ${l(28) & 0xFFFF:04X});"
       f" pc ${l(32):08X} lr ${l(36):08X}; device {l(40) >> 16:04X}:{l(40) & 0xFFFF:04X},"
       f" last control request ${l(44):08X}")
+print(f"starts (API 1,14 parts 6, 7): switches ${l(48):08X}, history {b[52]}, recovery restarts {b[53]},"
+      f" starts since power on {w(54)}; this start: devices {b[57]}, port lines ${b[58]:02X}, recovery ${b[59]:02X},"
+      f" stick after {'-' if w(60) == 0xFFFF else w(60) * 10} ms, control requests {w(62)}")
 print("RESULT", "PASS" if bad == 0 else f"{bad} FAILED")

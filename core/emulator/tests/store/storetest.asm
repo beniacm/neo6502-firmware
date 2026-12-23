@@ -519,7 +519,7 @@ start   sei
         jsr okz             ; check 53: not after mode 7 has ended
 
 ; ---- 11. API 1,14: the build. Part 0: the store's size, the same as range 0 says;
-;      part 6 is not there (error)
+;      part 24 is not there (error)
         stz PAR+0
         #api 1,14
         lda ERR
@@ -530,14 +530,14 @@ start   sei
         bne +
         dex
         bpl -
-        lda #6
+        lda #24
         sta PAR+0
         #api 1,14
         lda ERR
         eor #1
 +       jsr okz             ; check 54: build information
 
-; ---- the build (API 1,14 parts 0..5) into RAW+$C0, saved with the log: on the board
+; ---- the build (API 1,14 parts 0..7) into RAW+$C0, saved with the log: on the board
 ;      the stacks' depth so far, the heap left and the last restart (check.py shows them)
         ldx #0
 bild    stx PAR+0
@@ -557,7 +557,7 @@ bild    stx PAR+0
         bne -
         plx
         inx
-        cpx #6
+        cpx #8
         bne bild
 
 ; ---- done: save the log and reset

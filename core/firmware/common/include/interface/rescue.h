@@ -36,6 +36,10 @@
 #define RS_AUTOEXEC_DONE 19                                                     // (info: error)
 #define RS_RUNNING      20                                                      // the program has started
 #define RS_BACKOFF      21                                                      // waiting after failed starts
+#define RS_BUS_RESET    22                                                      // the USB port reset, host to start
+#define RS_LADDER_HOST  23                                                      // nothing found: USB host again
+#define RS_LADDER_BOOT  24                                                      // still nothing: board restarted
+#define RS_LADDER_GIVE  25                                                      // given up: on without it
 
 #define RS_USB_DEVICE   0x20                                                    // USB: device descriptor read
 #define RS_USB_CONFIG   0x21                                                    // configuration descriptor read
@@ -50,6 +54,27 @@
 #define RS_MSC_MOUNT    0x2A
 #define RS_MSC_INQUIRY  0x2B                                                    // (info: SCSI status)
 
+//
+//      Start switches (API 1,15), kept through restarts, cleared when the power goes:
+//
+#define SW_NOPROBE      0x0001                                                  // no PC link try at start
+#define SW_NODEFER      0x0002                                                  // sticks mounted in the callback
+#define SW_NOLADDER     0x0004                                                  // no recovery when USB stays silent
+#define SW_NORESET      0x0008                                                  // no port reset before the host
+#define SW_NOWATCH      0x0010                                                  // the start is not watched
+#define SW_NOCLOSE      0x0020                                                  // a reset leaves the files open
+#define SW_SETTLE(s)    (((s) >> 8) & 0xF)                                      // wait before the host, x 100 ms
+#define SW_RESETLEN(s)  (((s) >> 12) & 0xF)                                     // port reset x 20 ms (0: 50 ms)
+
+#define OUT_STICK       1                                                       // How a start ended (history):
+#define OUT_STICK_HOST  2                                                       // the stick mounted at once, after
+#define OUT_STICK_BOOT  3                                                       // the host restarted, after board
+#define OUT_GIVEN_UP    4                                                       // restarts; none though expected;
+#define OUT_PLAIN       5                                                       // none and none expected; PC link;
+#define OUT_PCLINK      6                                                       // this start restarted the board
+#define OUT_RESTARTING  7                                                       // (ladder); it failed (fault, hang:
+#define OUT_FAILED      8                                                       // the cause in the next byte)
+
 #if (defined(NEO_RESCUE) && NEO_RESCUE) || (defined(NEO_SELFHEAL) && NEO_SELFHEAL)
 #define RESCUE_BUILT 1
 #ifdef __cplusplus
@@ -61,6 +86,14 @@ void RESCUEMarkDev(int stage,uint8_t addr,uint16_t info);
 void RESCUEPoll(void);
 void RESCUEReport(void);
 void _RESCUECommand(uint8_t group,uint8_t function,bool done,uint8_t error);
+uint32_t RESCUESwitches(void);
+void RESCUELines(uint8_t lines);                                                // port lines around its reset
+void RESCUEHostStarted(void);
+uint8_t RESCUEUSBExpected(void);                                                // bit 0 a stick, bit 1 a device
+uint8_t RESCUEDevices(void);                                                    // USB devices mounted now
+bool RESCUELadder(void);                                                        // True: the host started again
+void RESCUEStickMounted(void);
+void RESCUEUSBDone(bool stick,bool pclink);
 #ifdef __cplusplus
 }
 #endif
@@ -76,11 +109,23 @@ static inline void RESCUEReport(void) {}
 static inline void RESCUECommand(uint8_t group,uint8_t function,bool done,uint8_t error) {
     (void)group;(void)function;(void)done;(void)error;
 }
+static inline uint32_t RESCUESwitches(void) { return 0; }
+static inline void RESCUELines(uint8_t lines) { (void)lines; }
+static inline void RESCUEHostStarted(void) {}
+static inline uint8_t RESCUEUSBExpected(void) { return 0; }
+static inline uint8_t RESCUEDevices(void) { return 0; }
+static inline bool RESCUELadder(void) { return false; }
+static inline void RESCUEStickMounted(void) {}
+static inline void RESCUEUSBDone(bool stick,bool pclink) { (void)stick;(void)pclink; }
 #endif
 
 #ifdef __cplusplus
 extern "C"
 #endif
-bool RESCUEInformation(uint8_t which,uint8_t *p);                               // API 1,14 parts 3..5
+bool RESCUEInformation(uint8_t which,uint8_t *p);                               // API 1,14 parts 3..23
+#ifdef __cplusplus
+extern "C"
+#endif
+bool RESCUEStartSwitches(uint8_t *p);                                           // API 1,15
 
 #endif

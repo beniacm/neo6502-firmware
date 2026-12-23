@@ -59,7 +59,8 @@ static void _BLDSet16(uint8_t *p,uint32_t v) {
 //      1: core 0 stack used (0,1) and size (2,3), core 1 used (4,5) and size (6,7)
 //      2: line buffers, UART and USB serial receive /256, drives, timers, LUNs,
 //         CDC device and adapter FIFOs /16
-//      3..5: the last restart (rescue.cpp)
+//      3..5: the last restart, 6: start switches and history, 7: this start, 8..23: the last
+//      8 starts (rescue.cpp)
 //
 bool BLDInformation(uint8_t which,uint8_t *p) {
     switch(which) {
@@ -86,8 +87,10 @@ bool BLDInformation(uint8_t which,uint8_t *p) {
             p[4] = PICO_TIME_DEFAULT_ALARM_POOL_MAX_TIMERS;p[5] = NEO_MSC_MAXLUN;
             p[6] = NEO_CDC_BUFSIZE / 16;p[7] = NEO_CDCH_BUFSIZE / 16;
             return true;
-        case 3: case 4: case 5:                                                 // Why the last start
-            return RESCUEInformation(which,p);                                  // restarted (rescue.cpp)
     }
-    return false;
+    return RESCUEInformation(which,p);                                          // 3..23: the last restart,
+}                                                                               // the starts (rescue.cpp)
+
+bool BLDStartSwitches(uint8_t *p) {                                             // API 1,15
+    return RESCUEStartSwitches(p);
 }

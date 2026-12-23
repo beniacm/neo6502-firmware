@@ -43,6 +43,8 @@
 #include "pico/bootrom.h"
 #include "pico/unique_id.h"
 #include "hardware/watchdog.h"
+#include "hardware/resets.h"
+#include "hardware/structs/usb.h"
 
 #define PCL_VERSION     "1"
 
@@ -205,12 +207,84 @@ static void _PCLOverlay(bool device) {}
 
 extern "C" size_t NEOHeapLeft(void);
 
-void PCLInitialise(void) {
-    const tusb_rhport_init_t device = { .role = TUSB_ROLE_DEVICE,.speed = TUSB_SPEED_FULL };
+//
+//      Before the host starts, the port is reset (SE0, 50 ms by default), driven through the
+//      PHY's direct control: TinyUSB's port reset does nothing on the RP2040, so a hub that
+//      was set up before a restart (it stays powered) would keep its address and not answer
+//      at address 0. The line states before, during and after (bit 0 D+, bit 1 D-) go to the
+//      start's history. Start switches (rescue.h): a wait before it, its length, none.
+//
+static uint8_t _PCLLines(void) {
+    uint32_t d = usb_hw->phy_direct;
+    return ((d & USB_USBPHY_DIRECT_RX_DP_BITS) ? 1 : 0) | ((d & USB_USBPHY_DIRECT_RX_DM_BITS) ? 2 : 0);
+}
+
+static void _PCLBusReset(void) {
+    uint32_t sw = RESCUESwitches();
+    if (SW_SETTLE(sw) != 0) busy_wait_ms(SW_SETTLE(sw) * 100);
+    reset_block(RESETS_RESET_USBCTRL_BITS);                                     // (hcd_init resets it again)
+    unreset_block_wait(RESETS_RESET_USBCTRL_BITS);
+    usb_hw->muxing = USB_USB_MUXING_TO_PHY_BITS | USB_USB_MUXING_SOFTCON_BITS;
+    const uint32_t ov = USB_USBPHY_DIRECT_OVERRIDE_TX_DIFFMODE_OVERRIDE_EN_BITS |
+                        USB_USBPHY_DIRECT_OVERRIDE_TX_FSSLEW_OVERRIDE_EN_BITS |
+                        USB_USBPHY_DIRECT_OVERRIDE_TX_PD_OVERRIDE_EN_BITS |
+                        USB_USBPHY_DIRECT_OVERRIDE_RX_PD_OVERRIDE_EN_BITS |
+                        USB_USBPHY_DIRECT_OVERRIDE_DM_PULLDN_EN_OVERRIDE_EN_BITS |
+                        USB_USBPHY_DIRECT_OVERRIDE_DP_PULLDN_EN_OVERRIDE_EN_BITS |
+                        USB_USBPHY_DIRECT_OVERRIDE_DP_PULLUP_EN_OVERRIDE_EN_BITS |
+                        USB_USBPHY_DIRECT_OVERRIDE_DM_PULLUP_OVERRIDE_EN_BITS;
+    const uint32_t drive = USB_USBPHY_DIRECT_OVERRIDE_TX_DM_OVERRIDE_EN_BITS |
+                           USB_USBPHY_DIRECT_OVERRIDE_TX_DP_OVERRIDE_EN_BITS |
+                           USB_USBPHY_DIRECT_OVERRIDE_TX_DM_OE_OVERRIDE_EN_BITS |
+                           USB_USBPHY_DIRECT_OVERRIDE_TX_DP_OE_OVERRIDE_EN_BITS;
+    const uint32_t listen = USB_USBPHY_DIRECT_TX_FSSLEW_BITS |                  // Receivers on, pull-downs
+                            USB_USBPHY_DIRECT_DP_PULLDN_EN_BITS | USB_USBPHY_DIRECT_DM_PULLDN_EN_BITS;
+    usb_hw->phy_direct = listen;
+    usb_hw->phy_direct_override = ov;
+    busy_wait_us(1000);
+    uint8_t lines = _PCLLines();                                                // A device there: J (D+)
+    if (!(sw & SW_NORESET)) {
+        RESCUEMark(RS_BUS_RESET);
+        usb_hw->phy_direct = listen | USB_USBPHY_DIRECT_TX_DP_OE_BITS | USB_USBPHY_DIRECT_TX_DM_OE_BITS;
+        usb_hw->phy_direct_override = ov | drive;                               // Both low: SE0
+        busy_wait_us(1000);
+        lines |= _PCLLines() << 2;
+        busy_wait_ms((SW_RESETLEN(sw) ? SW_RESETLEN(sw) * 20 : 50) - 1);
+        usb_hw->phy_direct = listen;                                            // Let go
+        usb_hw->phy_direct_override = ov;
+        busy_wait_us(2000);
+        lines |= (_PCLLines() << 4) | 0x80;
+    }
+    usb_hw->phy_direct_override = 0;
+    usb_hw->phy_direct = 0;
+    RESCUELines(lines);
+}
+
+static void _PCLHostStart(void) {
     const tusb_rhport_init_t host = { .role = TUSB_ROLE_HOST,.speed = TUSB_SPEED_FULL };
+    _PCLBusReset();
+    tusb_rhport_init(0,&host);RESCUEMark(RS_HOST);
+    RESCUEHostStarted();
+}
+
+void PCLHostRestart(void) {                                                     // Everything on the port goes,
+    tuh_deinit(0);                                                              // then it is found again
+    _PCLHostStart();
+}
+
+void PCLInitialise(void) {
+    static bool done = false;                                                   // Once: API 1,0 (DSPReset) comes
+    if (done) return;                                                           // here again, and USB is running
+    done = true;                                                                // (the overlay would clear it)
+    const tusb_rhport_init_t device = { .role = TUSB_ROLE_DEVICE,.speed = TUSB_SPEED_FULL };
 #if NEO_BOOT_TRACE
     CONWriteString("[heap %u] 1",(unsigned)NEOHeapLeft());                      // Marks: where a start stops
 #endif
+    if (RESCUESwitches() & SW_NOPROBE) {                                        // (a start switch: no PC link)
+        _PCLOverlay(false);
+        _PCLHostStart();
+        return;
+    }
     _PCLOverlay(true);
 #if NEO_BOOT_TRACE
     CONWrite('2');
@@ -234,7 +308,7 @@ void PCLInitialise(void) {
     } else {
         tud_deinit(0);                                                          // No PC: the usual USB host
         _PCLOverlay(false);                                                     // (the device side is gone)
-        tusb_rhport_init(0,&host);RESCUEMark(RS_HOST);
+        _PCLHostStart();
     }
 }
 

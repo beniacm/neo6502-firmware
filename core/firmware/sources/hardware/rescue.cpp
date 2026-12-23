@@ -26,6 +26,11 @@
 //      - Each failed start in a row is counted; from the third on, the start waits before
 //        it goes on (5 s more each time, at most 60 s). A start that gets to the program
 //        sets the count back to 0.
+//      - Also kept (in RAM that is not cleared, checked with a sum; power off clears it): the
+//        start switches (API 1,15), whether a stick and a USB device were mounted before, and
+//        how the last 8 starts went (API 1,14 parts 6..23). After a restart that had a stick
+//        or a device, a USB start that stays silent is recovered (usb_storage.cpp): the USB
+//        host again, then up to 2 board restarts, then on without it.
 //      Nothing here uses the heap, the store, the PC link overlay or the alarm pool; the
 //      display only to report.
 //
@@ -38,6 +43,8 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
+#include <string.h>
 #include "hardware/watchdog.h"
 #include "hardware/structs/watchdog.h"
 #include "hardware/structs/sio.h"
@@ -78,6 +85,35 @@ static struct {                                                                 
     uint32_t s0,lr,mark,pc,vidpid,setup,setups,sp;
 } seen;
 
+//
+//      Kept through restarts (not power off, checked with a sum): the start switches, what
+//      was mounted before, the ladder's restarts, and how the last 8 starts went.
+//
+typedef struct {
+    uint8_t outcome,devices,lines,ladder;                                       // (OUT_..), USB devices
+    uint16_t time,requests;                                                     // mounted, port lines,
+    uint32_t mark,setup;                                                        // ladder; stick mounted after
+} HIST;                                                                         // (10 ms), control requests
+
+#define K_MAGIC     0x4B454550u
+#define K_HIST      8
+#define K_RESTARTS  2                                                           // The ladder's board restarts
+
+typedef struct {
+    uint32_t magic,switches;
+    uint8_t expect,restarts,next,count;                                         // expect: bit 0 a stick was
+    uint16_t starts,spare;                                                      // mounted, bit 1 a device
+    HIST hist[K_HIST];
+    uint32_t check;
+} KEEP;
+static KEEP __uninitialized_ram(keep);
+
+static HIST now;                                                                // This start
+static uint8_t expectAtStart;
+static uint32_t mountedMask;
+static uint64_t hostStart;
+static bool usbDone = false;                                                    // (once: API 1,0 runs it again)
+
 volatile uint8_t rescueStarting = 0;
 static int alarmNum = -1;
 static uint64_t started,handover;
@@ -105,6 +141,24 @@ bool __real_hcd_setup_send(uint8_t rhport,uint8_t dev_addr,const uint8_t setup[8
 // ***************************************************************************************
 
 static void _RESCUEAlarm(void);
+
+static uint32_t _KEEPSum(void) {
+    const uint32_t *w = (const uint32_t *)&keep;
+    uint32_t sum = 0x1234567u;
+    for (unsigned i = 0;i < offsetof(KEEP,check) / 4;i++) sum = (sum << 3 | sum >> 29) ^ w[i];
+    return sum;
+}
+
+static void _KEEPSave(void) {
+    keep.check = _KEEPSum();
+}
+
+static void _KEEPPush(const HIST *h) {                                          // Newest first
+    keep.hist[keep.next] = *h;
+    keep.next = (keep.next + 1) % K_HIST;
+    if (keep.count < K_HIST) keep.count++;
+    _KEEPSave();
+}
 
 static void _RESCUEFeed(void) {
     watchdog_update();
@@ -198,6 +252,14 @@ void __attribute__((noreturn)) __wrap_panic(const char *fmt,...) {
 
 static void __attribute__((constructor(101))) _RESCUEStart(void) {
     uint32_t s0 = watchdog_hw->scratch[0];
+    if ((s0 & S_MASK) != S_MAGIC || keep.magic != K_MAGIC || keep.check != _KEEPSum()) {
+        memset(&keep,0,sizeof(keep));                                           // Power on (or the RAM was
+        keep.magic = K_MAGIC;                                                   // used, as by the boot loader)
+    }
+    keep.starts++;
+    expectAtStart = keep.expect;
+    now.time = 0xFFFF;
+    _KEEPSave();
     if ((s0 & S_MASK) != S_MAGIC) {
         s0 = S_MAGIC;                                                           // Power on: nothing before
     } else if ((s0 & (S_ARMED|S_RECORD)) == S_ARMED &&
@@ -212,11 +274,18 @@ static void __attribute__((constructor(101))) _RESCUEStart(void) {
         seen.s0 = s0;seen.lr = watchdog_hw->scratch[1];seen.mark = watchdog_hw->scratch[2];
         seen.pc = watchdog_hw->scratch[3];seen.vidpid = healRam.vidpid;seen.setup = healRam.setup;
         seen.setups = healRam.setups;seen.sp = healRam.sp;
+        HIST h = { OUT_FAILED,(uint8_t)((s0 >> 4) & 0xF),0,keep.restarts,0xFFFF,
+                   (uint16_t)(seen.setups > 0xFFFF ? 0xFFFF : seen.setups),seen.mark,seen.setup };
+        _KEEPPush(&h);
     }
     healRam.vidpid = healRam.setup = healRam.setups = 0;
     watchdog_hw->scratch[2] = RS_START << 24;
     watchdog_hw->scratch[0] = (s0 & 0xFF00) | S_MAGIC | S_ARMED;                // The count goes on
     started = time_us_64();
+    if (keep.switches & SW_NOWATCH) {                                           // (a start switch)
+        watchdog_hw->scratch[0] = (s0 & 0xFF00) | S_MAGIC;
+        return;
+    }
     rescueStarting = 1;
     __real_watchdog_enable(WD_MS,true);
     alarmNum = hardware_alarm_claim_unused(false);
@@ -316,6 +385,7 @@ void RESCUEReport(void) {
                        (unsigned)seen.setups);
         watchdog_hw->scratch[0] &= ~S_RECORD;
     }
+    if (keep.switches != 0) CONWriteString("Start switches %04x (system function 15)\r",(unsigned)keep.switches);
     if (rescueStarting && count >= 3) {                                         // Slower after failed starts
         uint32_t wait = (count - 2) * 5;
         if (wait > 60) wait = 60;
@@ -353,8 +423,131 @@ bool RESCUEInformation(uint8_t which,uint8_t *p) {
         case 5:
             _RESCUESet32(p,seen.vidpid);_RESCUESet32(p+4,seen.setup);
             return true;
+        case 6:
+            _RESCUESet32(p,keep.switches);p[4] = keep.count;p[5] = keep.restarts;
+            p[6] = keep.starts & 0xFF;p[7] = keep.starts >> 8;
+            return true;
+        case 7: {
+            HIST h = now;
+            h.devices = RESCUEDevices();
+            h.requests = healRam.setups > 0xFFFF ? 0xFFFF : healRam.setups;
+            memcpy(p,&h,8);
+            return true;
+        }
+    }
+    if (which >= 8 && which < 8 + 2 * K_HIST) {                                 // The history, newest first
+        unsigned n = (which - 8) / 2;
+        if (n < keep.count) {
+            const HIST *h = &keep.hist[(keep.next + K_HIST - 1 - n) % K_HIST];
+            memcpy(p,(const uint8_t *)h + ((which & 1) ? 8 : 0),8);
+        }
+        return true;
     }
     return false;
+}
+
+//
+//      API 1,15: Parameter:0 0 read, 1 set the switches from Parameters:4..7, 2 clear the
+//      history. Gives the switches in Parameters:0..3, 1 in Parameter:4.
+//
+bool RESCUEStartSwitches(uint8_t *p) {
+    if (p[0] == 1) {
+        keep.switches = p[4] | (p[5] << 8) | (p[6] << 16) | ((uint32_t)p[7] << 24);
+    } else if (p[0] == 2) {
+        keep.count = keep.next = 0;keep.restarts = 0;
+    }
+    _KEEPSave();
+    for (int i = 0;i < 8;i++) p[i] = 0;
+    _RESCUESet32(p,keep.switches);p[4] = 1;
+    return true;
+}
+
+// ***************************************************************************************
+//
+//      The USB start: what was there before a restart, and the ladder when it stays silent
+//
+// ***************************************************************************************
+
+uint32_t RESCUESwitches(void) {
+    return keep.switches;
+}
+
+void RESCUELines(uint8_t lines) {
+    now.lines = lines;
+}
+
+void RESCUEHostStarted(void) {
+    if (hostStart == 0) hostStart = time_us_64();
+}
+
+uint8_t RESCUEDevices(void) {
+    uint8_t n = 0;
+    for (uint32_t m = mountedMask;m != 0;m &= m - 1) n++;
+    return n;
+}
+
+uint8_t RESCUEUSBExpected(void) {                                               // Only after a restart
+    return usbDone ? 0 : expectAtStart;                                         // that had them
+}
+
+void RESCUEStickMounted(void) {
+    if (now.time == 0xFFFF && hostStart != 0) {
+        uint64_t t = (time_us_64() - hostStart) / 10000;
+        now.time = t > 0xFFFE ? 0xFFFE : (uint16_t)t;
+    }
+    if ((keep.expect & 3) != 3) { keep.expect |= 3;_KEEPSave(); }
+}
+
+static void _RESCUEEntry(uint8_t outcome) {
+    now.outcome = outcome;
+    now.devices = RESCUEDevices();
+    now.ladder = (now.ladder & 0xF0) | (keep.restarts & 0x0F);
+    now.requests = healRam.setups > 0xFFFF ? 0xFFFF : healRam.setups;
+    now.mark = watchdog_hw->scratch[2];
+    now.setup = healRam.setup;
+    _KEEPPush(&now);
+}
+
+bool RESCUELadder(void) {                                                       // Expected, but nothing came
+    if (usbDone) return false;
+    if (keep.switches & SW_NOLADDER) {
+        CONWriteString("USB: nothing answered (no recovery)\r");
+        return false;
+    }
+    if (!(now.ladder & 0x10)) {                                                 // 1: the USB host again
+        now.ladder |= 0x10;
+        CONWriteString("USB: nothing answered, USB host again\r");
+        RESCUEMark(RS_LADDER_HOST);
+        PCLHostRestart();
+        return true;
+    }
+    if (keep.restarts < K_RESTARTS) {                                           // 2: the board again
+        keep.restarts++;
+        RESCUEMark(RS_LADDER_BOOT);
+        _RESCUEEntry(OUT_RESTARTING);
+        CONWriteString("USB: still nothing, restart %u of %u\r",(unsigned)keep.restarts,(unsigned)K_RESTARTS);
+        sleep_ms(500);
+        _RESCUEOff();                                                           // (not a failed start)
+        __real_watchdog_reboot(0,0,0);
+        while (true) {}
+    }
+    RESCUEMark(RS_LADDER_GIVE);                                                 // 3: on without it
+    CONWriteString("USB: nothing after %u restarts, going on without it\r",(unsigned)K_RESTARTS);
+    keep.expect = 0;                                                            // (not again next time)
+    _KEEPSave();
+    return false;
+}
+
+void RESCUEUSBDone(bool stick,bool pclink) {                                    // The storage wait is over
+    if (usbDone) return;
+    usbDone = true;
+    uint8_t outcome = OUT_PLAIN;
+    if (pclink) outcome = OUT_PCLINK;
+    else if (stick) outcome = keep.restarts ? OUT_STICK_BOOT : (now.ladder & 0x10) ? OUT_STICK_HOST : OUT_STICK;
+    else if ((expectAtStart & 1) || ((expectAtStart & 2) && RESCUEDevices() == 0)) outcome = OUT_GIVEN_UP;
+    _RESCUEEntry(outcome);
+    keep.restarts = 0;
+    _KEEPSave();
 }
 
 // ***************************************************************************************
@@ -396,10 +589,13 @@ bool tuh_enum_descriptor_configuration_cb(uint8_t daddr,uint8_t cfg_index,const 
 
 void tuh_mount_cb(uint8_t daddr) {
     RESCUEMarkDev(RS_USB_MOUNT,daddr,daddr < sizeof(drivers) ? drivers[daddr] : 0);
+    if (daddr < 32) mountedMask |= 1u << daddr;
+    if (!(keep.expect & 2)) { keep.expect |= 2;_KEEPSave(); }
 }
 
 void tuh_umount_cb(uint8_t daddr) {
     RESCUEMarkDev(RS_USB_UNMOUNT,daddr,0);
+    if (daddr < 32) mountedMask &= ~(1u << daddr);
 }
 
 static uint16_t _RESCUEOpen(uint8_t drv,uint16_t (*f)(uint8_t,uint8_t,const tusb_desc_interface_t *,uint16_t),
@@ -438,9 +634,14 @@ bool __wrap_hcd_setup_send(uint8_t rhport,uint8_t dev_addr,const uint8_t setup[8
 
 #else
 
-extern "C" bool RESCUEInformation(uint8_t which,uint8_t *p) {                             // Not built in: all 0
+extern "C" bool RESCUEInformation(uint8_t which,uint8_t *p) {                  // Not built in: all 0
     for (int i = 0;i < 8;i++) p[i] = 0;
-    return which >= 3 && which <= 5;
+    return which >= 3 && which <= 23;
+}
+
+extern "C" bool RESCUEStartSwitches(uint8_t *p) {
+    for (int i = 0;i < 8;i++) p[i] = 0;
+    return false;
 }
 
 #endif

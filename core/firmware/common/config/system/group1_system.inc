@@ -120,5 +120,26 @@ GROUP 1 System
         last mark in Parameters:4..7 (two bytes the stage gives, then the USB device address, then the stage). 4: the pc in
         Parameters:0..3 and lr in Parameters:4..7 (for a panic: its text's address and its caller). 5: the marked USB
         device's VID (Parameters:2,3) and PID (Parameters:0,1), and the last USB control request in Parameters:4..7.
-        The emulator gives 0 for what it does not have. Sets the error flag for any other number.
+        6: the start switches (function 15) in Parameters:0..3, the starts kept in the history in Parameter:4, the board
+        restarts the USB recovery has made in a row in Parameter:5, the starts since power on in Parameters:6,7. 7: this
+        start so far, as the first half of a history entry. 8..23: the last 8 starts, newest first, 16 bytes each in two
+        parts (8 and 9 the newest): how it ended (1 stick mounted, 2 after the USB host started again, 3 after board
+        restarts, 4 given up without the stick or devices it had before, 5 nothing missing, 6 PC link, 7 it restarted the
+        board to recover, 8 it failed: hard fault, watchdog, hang or panic), the USB devices mounted (for 8: the cause),
+        the port's lines (bits 0,1 D+ and D- before its reset, 2,3 during, 4,5 after, bit 7 reset done), the recovery
+        (bits 0..3 board restarts so far, bit 4 the host started again), the time until the stick mounted in 10 ms
+        ($FFFF: not), the USB control requests sent, then in the second part the last mark and the last control request
+        (address, request, value). The emulator gives 0 for what it does not have. Sets the error flag for any other
+        number.
+
+    FUNCTION 15 Start Switches
+        *DERROR = BLDStartSwitches(DPARAMS) ? 0 : 1;
+    DOCUMENTATION
+        Switches for the following starts, to find out why USB does not come up after a restart. They are kept through
+        restarts and cleared when the power goes. Parameter:0 0 reads them, 1 sets them from Parameters:4..7, 2 clears the
+        history of starts (function 14 parts 8..23). They come back in Parameters:0..3, with 1 in Parameter:4. Bits: 0 no
+        PC link try at start, 1 USB sticks mounted inside the USB callback, 2 no recovery when USB stays silent after a
+        restart, 3 no reset of the USB port before the host starts, 4 the start not watched (no restart when it hangs),
+        5 a system reset (function 7) leaves the files as they are (does not close them first), 8..11 a wait before the host starts in 100 ms, 12..15 the port reset's length in 20 ms (0: 50 ms). Sets the error
+        flag if the firmware has none (the emulator).
         

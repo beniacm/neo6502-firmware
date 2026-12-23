@@ -46,6 +46,7 @@ void STOInitialise(void) {
 // ***************************************************************************************
 
 static bool pcl_disk = false;                                                   // The PC link's disk is drive 0
+static void _STOWait(uint32_t ms);
 
 void STOSynchronise(void) {
     if (PCLIsActive()) {                                                        // Storage from the PC
@@ -61,13 +62,25 @@ void STOSynchronise(void) {
         } else {
             CONWriteString("PC link: no disk served\r");
         }
+        RESCUEUSBDone(false,true);
         return;
     }
     CONWriteString("USB Storage\r");
     RESCUEMark(RS_STORE_WAIT);
-    uint16_t timeOut = 2000;                                                    // 2000 polls, and at most 3 s
-    uint64_t until = time_us_64() + 3000000ull;                                 // however long a poll takes
-    while (!msc_inquiry_complete && timeOut > 0 && time_us_64() < until) {
+    uint8_t expect = RESCUEUSBExpected();                                       // After a restart that had a
+    _STOWait(expect ? 5000 : 3000);                                             // stick (bit 0) or a device
+    while (expect != 0 &&                                                       // (bit 1): if none comes, the
+           !((expect & 1) ? msc_inquiry_complete : RESCUEDevices() > 0)) {      // ladder (rescue.cpp)
+        if (!RESCUELadder()) break;
+        _STOWait(5000);
+    }
+    RESCUEUSBDone(msc_inquiry_complete,false);
+}
+
+static void _STOWait(uint32_t ms) {                                             // 2000 polls (more for a
+    uint16_t timeOut = (ms > 3000) ? 0xFFFF : 2000;                             // stick expected), and at
+    uint64_t until = time_us_64() + (uint64_t)ms * 1000;                        // most ms, however long a
+    while (!msc_inquiry_complete && timeOut > 0 && time_us_64() < until) {      // poll takes
         KBDSync();
         sleep_us(1000);
         timeOut--;
@@ -99,7 +112,8 @@ bool inquiry_complete_cb(uint8_t dev_addr, tuh_msc_complete_data_t const *cb_dat
         return false;
     }
 #if NEO_DEFER_MOUNT
-    if (dev_addr < 32) mountWanted |= 1u << dev_addr;
+    if (RESCUESwitches() & SW_NODEFER) _STOMount(dev_addr);                     // (a start switch)
+    else if (dev_addr < 32) mountWanted |= 1u << dev_addr;
 #else
     _STOMount(dev_addr);
 #endif
@@ -164,6 +178,7 @@ static void _STOMount(uint8_t dev_addr) {
 #endif
 
     msc_inquiry_complete = true;
+    RESCUEStickMounted();
 }
 
 // ***************************************************************************************

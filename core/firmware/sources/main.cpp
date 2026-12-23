@@ -24,7 +24,7 @@
 void ResetSystem(void) {
     CONWriteString("Resetting.\n");
 #if NEO_RESET_CLOSE
-    FISCloseFileHandle(0xFF);                                                   // What is written reaches the disk
+    if (!(RESCUESwitches() & SW_NOCLOSE)) FISCloseFileHandle(0xFF);             // What is written reaches the disk
 #endif
     watchdog_enable(1,1);                                                       // Enable the watchdog timer
     while (true) {}                                                             // Ignore it.
