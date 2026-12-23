@@ -37,7 +37,9 @@
 //      - The firmware's own restarts hold the USB port in reset until the next start's host
 //        (_RESCUEReboot), and the ladder can switch the hub's ports off and on.
 //      - TinyUSB's host interrupt is wrapped: a data sequence error fails the transfer
-//        instead of a panic; it and the connect interrupts are counted (API 1,14 part 24).
+//        instead of a panic; it and the connect interrupts are counted (API 1,14 part 24);
+//        its switch of the shared endpoint at a SOF is kept from a set-up going out and from
+//        a transfer younger than a frame (part 25). A fault or hang keeps r0..r7 (26..29).
 //      Nothing here uses the heap, the store, the PC link overlay or the alarm pool; the
 //      display only to report.
 //
@@ -62,6 +64,7 @@
 #include "hardware/structs/usb.h"
 #include "hardware/structs/psm.h"
 #include "pico/bootrom.h"
+#include "pico/runtime.h"
 #include "tusb.h"
 #include "host/hub.h"
 
@@ -79,7 +82,7 @@
 
 #define WD_MS       8300                                                        // (8.38 s at most)
 #define HANG_US     7000000u
-#define CAP_US      60000000ull
+#define CAP_US      60000000u
 #define API_US      30000000u                                                   // an API call may take
 
 #define R_MAGIC     0x5E5C0E50u                                                 // NEO_RESCUE: for picotool
@@ -89,13 +92,12 @@ typedef struct {                                                                
     uint32_t vidpid;                                                            // the marked device's VID:PID
     uint32_t setup;                                                             // last control request:
     uint32_t setups;                                                            // address << 24 | request << 16
-    uint32_t sp,xpsr;                                                           // | value, and how many
-} HEALRAM;
+} HEALRAM;                                                                      // | value, and how many
 static HEALRAM __uninitialized_ram(healRam);
 
 static struct {                                                                 // What the last start left
-    uint32_t s0,lr,mark,pc,vidpid,setup,setups,sp;
-} seen;
+    uint32_t s0,lr,mark,pc,vidpid,setup,setups;                                 // (r0..r7 at a fault or hang:
+} seen;                                                                         // healRegs, kept as they are)
 
 //
 //      Kept through restarts (not power off, checked with a sum): the start switches, what
@@ -124,7 +126,7 @@ static KEEP __uninitialized_ram(keep);
 static HIST now;                                                                // This start
 static uint8_t expectAtStart;
 static uint32_t mountedMask;
-static uint64_t hostStart;
+static uint32_t hostStart;                                                      // (time_us_32, 0: not yet)
 static bool usbDone = false;                                                    // (once: API 1,0 runs it again)
 
 volatile uint8_t rescueStarting = 0;
@@ -138,12 +140,18 @@ static volatile uint16_t seqErrors = 0;
 static volatile uint8_t connInts = 0,connSpeed = 0;
 static volatile uint32_t seqWhere = 0;
 static uint8_t recoveredOk = 0,recoveredFailed = 0;
+static uint8_t holdSeen = 0;                                                    // bit 4 USB in reset at the
+                                                                                // earliest, bit 5 still held
+static volatile uint16_t sofHeld[3],sofPassed;                                  // SOFs kept from TinyUSB: a set-up
+static uint32_t sofAddr = 0xFFFFFFFFu;                                          // going, other events, young
 static int alarmNum = -1;
-static uint64_t started,handover;
+static uint32_t started,handover;
 static uint8_t kernelStage = 0;                                                 // 1: BASIC loaded, 2: in 3,2
 static uint8_t drivers[CFG_TUH_DEVICE_MAX+CFG_TUH_HUB+1];                        // Drivers opened, by address
 
 extern "C" {
+uint32_t __uninitialized_ram(healRegs)[8];                                      // r0..r7: lay_kernel.S (fault),
+                                                                                // _RESCUEAlarm (hang)
 void __real_watchdog_enable(uint32_t delay_ms,bool pause_on_debug);
 void __real_watchdog_reboot(uint32_t pc,uint32_t sp,uint32_t delay_ms);
 void __attribute__((noreturn)) __real_rom_reset_usb_boot(uint32_t mask,uint32_t disable);
@@ -274,7 +282,6 @@ void __attribute__((noreturn)) RESCUEGo(uint32_t cause,uint32_t pc,uint32_t lr,u
     watchdog_hw->scratch[3] = pc;
     watchdog_hw->scratch[0] = S_MAGIC | (count << 8) | (cause << 4) | (core ? S_CORE : 0) |
                               (starting ? 0 : S_AFTER) | S_RECORD;
-    healRam.sp = sp;healRam.xpsr = xpsr;
 #if NEO_RESCUE
     volatile uint32_t *m = R_MIRROR;
     uint32_t mark = watchdog_hw->scratch[2];
@@ -291,6 +298,7 @@ void __attribute__((noreturn)) RESCUEFault(uint32_t pc,uint32_t lr,uint32_t sp,u
 }
 
 void __attribute__((noreturn,used)) _RESCUEHang(uint32_t *frame) {              // Where core 0 was
+    for (int i = 0;i < 4;i++) healRegs[i] = frame[i];                           // (r4..r7: _RESCUEAlarm)
     RESCUEGo(C_HANG,frame[6],frame[5],(uint32_t)(frame + 8),frame[7]);
 }
 
@@ -305,17 +313,27 @@ static void __attribute__((naked)) _RESCUEAlarm(void) {                         
         "1:\n"
         "mrs  r0, msp\n"
         "2:\n"
+        "ldr  r1, 4f\n"
+        "stm  r1!, {r4-r7}\n"
         "ldr  r1, 3f\n"
         "bx   r1\n"
         ".align 2\n"
         "3:\n"
-        ".word _RESCUEHang\n");
+        ".word _RESCUEHang\n"
+        "4:\n"
+        ".word healRegs+16\n");
 }
 
 void __attribute__((noreturn)) __wrap_panic(const char *fmt,...) {
     uint32_t here;
     RESCUEGo(C_PANIC,(uint32_t)fmt,(uint32_t)__builtin_return_address(0),(uint32_t)&here,0);
 }
+
+static void _RESCUEEarly(void) {                                                // The SDK's first step (before it
+    if (resets_hw->reset & RESETS_RESET_USBCTRL_BITS) holdSeen |= 0x10;          // resets and clocks; its own USB
+    else if (usb_hw->phy_direct_override != 0) holdSeen |= 0x20;                // step reads USB there too): USB
+}                                                                               // in reset, or the port still held?
+PICO_RUNTIME_INIT_FUNC(_RESCUEEarly,"00002");
 
 static void __attribute__((constructor(101))) _RESCUEStart(void) {
     uint32_t s0 = watchdog_hw->scratch[0];
@@ -335,12 +353,11 @@ static void __attribute__((constructor(101))) _RESCUEStart(void) {
         if (count < 255) count++;
         s0 = S_MAGIC | (count << 8) | (C_WATCHDOG << 4) | S_RECORD;
         watchdog_hw->scratch[1] = 0;watchdog_hw->scratch[3] = 0;
-        healRam.sp = healRam.xpsr = 0;
     }
     if (s0 & S_RECORD) {
         seen.s0 = s0;seen.lr = watchdog_hw->scratch[1];seen.mark = watchdog_hw->scratch[2];
         seen.pc = watchdog_hw->scratch[3];seen.vidpid = healRam.vidpid;seen.setup = healRam.setup;
-        seen.setups = healRam.setups;seen.sp = healRam.sp;
+        seen.setups = healRam.setups;
         uint32_t cause = (s0 >> 4) & 0xF;                                       // time: the panic text's first
         uint16_t what = (uint16_t)seen.pc;                                      // 2 characters, else pc; then
         if (cause == C_PANIC && seen.pc >= 0x10000000u && seen.pc < 0x101FFFFFu) // lr (low 16 bits each)
@@ -349,9 +366,13 @@ static void __attribute__((constructor(101))) _RESCUEStart(void) {
         _KEEPPush(&h);
     }
     healRam.vidpid = healRam.setup = healRam.setups = 0;
+    if (RESCUEParked() && usb_hw->phy_direct_override == 0) {                  // Held through the restart? If
+        usb_hw->muxing = USB_USB_MUXING_TO_PHY_BITS | USB_USB_MUXING_SOFTCON_BITS;  // not (something reset
+        PCLPortHold();                                                          // USB), held from here on
+    }
     watchdog_hw->scratch[2] = RS_START << 24;
     watchdog_hw->scratch[0] = (s0 & 0xFF00) | S_MAGIC | S_ARMED;                // The count goes on
-    started = time_us_64();
+    started = time_us_32();
     if (keep.switches & SW_NOWATCH) {                                           // (a start switch)
         watchdog_hw->scratch[0] = (s0 & 0xFF00) | S_MAGIC;
         return;
@@ -388,9 +409,9 @@ void RESCUEMarkDev(int stage,uint8_t addr,uint16_t info) {
 void RESCUEPoll(void) {
     if (inApi) timer_hw->alarm[alarmNum] = timer_hw->timerawl + API_US;         // (a poll: not stuck)
     if (!rescueStarting) return;
-    uint64_t now = time_us_64();
+    uint32_t now = time_us_32();
     if (now - started > CAP_US ||                                               // BASIC loaded and nothing
-        (kernelStage == 1 && now - handover > 2000000ull)) {                    // more: it is running
+        (kernelStage == 1 && now - handover > 2000000u)) {                      // more: it is running
         _RESCUEStarted();return;
     }
     _RESCUEFeed();
@@ -403,7 +424,7 @@ void _RESCUECommand(uint8_t group,uint8_t function,bool done,uint8_t error) {   
         else if (kernelStage == 1 && autoexec) { kernelStage = 2;RESCUEMark(RS_AUTOEXEC); }
         else if (kernelStage == 1) _RESCUEStarted();                            // BASIC's first call
     } else {
-        if (group == 1 && function == 3) { kernelStage = 1;handover = time_us_64();RESCUEMark(RS_BASIC_DONE); }
+        if (group == 1 && function == 3) { kernelStage = 1;handover = time_us_32();RESCUEMark(RS_BASIC_DONE); }
         else if (kernelStage == 2 && autoexec) { RESCUEMarkDev(RS_AUTOEXEC_DONE,0,error);_RESCUEStarted(); }
     }
     if (!rescueApi) return;                                                     // After the start: an API call
@@ -461,6 +482,11 @@ void RESCUEReport(void) {
         } else {
             CONWriteString(" pc %08x lr %08x\r",(unsigned)seen.pc,(unsigned)seen.lr);
         }
+        if (cause == C_FAULT || cause == C_HANG) {
+            const uint32_t *r = healRegs;
+            CONWriteString(" r0-3 %08x %08x %08x %08x\r",(unsigned)r[0],(unsigned)r[1],(unsigned)r[2],(unsigned)r[3]);
+            CONWriteString(" r4-7 %08x %08x %08x %08x\r",(unsigned)r[4],(unsigned)r[5],(unsigned)r[6],(unsigned)r[7]);
+        }
         CONWriteString(" last request dev %u %02x/%04x of %u\r",(unsigned)(seen.setup >> 24),
                        (unsigned)((seen.setup >> 16) & 0xFF),(unsigned)(seen.setup & 0xFFFF),
                        (unsigned)seen.setups);
@@ -474,7 +500,7 @@ void RESCUEReport(void) {
         RESCUEMark(RS_BACKOFF);
         uint64_t until = time_us_64() + wait * 1000000ull;
         while (time_us_64() < until) { _RESCUEFeed();sleep_us(10000); }
-        started = time_us_64();
+        started = time_us_32();
     }
 }
 
@@ -511,9 +537,18 @@ bool RESCUEInformation(uint8_t which,uint8_t *p) {
         case 24:                                                                // The USB host's interrupt
             p[0] = seqErrors & 0xFF;p[1] = seqErrors >> 8;                      // (rescue.cpp, below)
             p[2] = recoveredOk;p[3] = recoveredFailed;p[4] = connInts;
-            p[5] = connSpeed | ((usb_hw->sie_status & USB_SIE_STATUS_LINE_STATE_BITS) & 0xC) |
+            p[5] = connSpeed | ((usb_hw->sie_status & USB_SIE_STATUS_LINE_STATE_BITS) & 0xC) | holdSeen |
                    (parked ? 0x40 : 0) | (hostIrq != NULL ? 0x80 : 0);
             p[6] = seqWhere & 0x7F;p[7] = (seqWhere >> 16) & 0xF;
+            return true;
+        case 25:                                                                // SOFs kept from TinyUSB's
+            for (int i = 0;i < 3;i++) { p[2*i] = sofHeld[i] & 0xFF;p[2*i+1] = sofHeld[i] >> 8; }   // switch,
+            p[6] = sofPassed & 0xFF;p[7] = sofPassed >> 8;                      // and let through
+            return true;
+        case 26: case 27: case 28: case 29:                                     // r0..r7 at the last restart's
+            if (((seen.s0 >> 4) & 0xF) == C_FAULT || ((seen.s0 >> 4) & 0xF) == C_HANG) {   // fault or hang
+                _RESCUESet32(p,healRegs[(which - 26) * 2]);_RESCUESet32(p+4,healRegs[(which - 26) * 2 + 1]);
+            }
             return true;
         case 7: {
             HIST h = now;
@@ -565,7 +600,7 @@ void RESCUELines(uint8_t lines) {
 }
 
 void RESCUEHostStarted(void) {
-    if (hostStart == 0) hostStart = time_us_64();
+    if (hostStart == 0) hostStart = time_us_32() | 1;
 }
 
 uint8_t RESCUEDevices(void) {
@@ -580,7 +615,7 @@ uint8_t RESCUEUSBExpected(void) {                                               
 
 void RESCUEStickMounted(void) {
     if (now.time == 0xFFFF && hostStart != 0) {
-        uint64_t t = (time_us_64() - hostStart) / 10000;
+        uint32_t t = (time_us_32() - hostStart) / 10000;
         now.time = t > 0xFFFE ? 0xFFFE : (uint16_t)t;
     }
     if ((keep.expect & 3) != 3) { keep.expect |= 3;_KEEPSave(); }
@@ -807,6 +842,18 @@ void RESCUEHostIrq(bool host) {
 
 static void HOST_IRQ_CODE(_RESCUEHostIrq)(void) {
     uint32_t ints = usb_hw->ints;
+    if ((ints & USB_INTS_HOST_SOF_BITS) && !(keep.switches & SW_RAWSOF)) {     // TinyUSB switches the shared
+        uint32_t a = usb_hw->dev_addr_ctrl;                                     // endpoint at a SOF: not while a
+        int why = (usb_hw->sie_ctrl & USB_SIE_CTRL_SEND_SETUP_BITS) ? 0 :       // set-up goes (it would send it
+                  (ints & ~USB_INTS_HOST_SOF_BITS) ? 1 : (a != sofAddr) ? 2 : -1;   // again as data), not with
+        sofAddr = a;                                                            // other events in the same call
+        if (why >= 0) {                                                         // (it may start one first), not
+            (void)usb_hw->sof_rd;                                               // a transfer younger than a frame
+            if (sofHeld[why] < 0xFFFF) sofHeld[why] = sofHeld[why] + 1;         // (its switch request may be
+            ints &= ~USB_INTS_HOST_SOF_BITS;                                    // left over)
+            if (ints == 0) return;
+        } else if (sofPassed < 0xFFFF) sofPassed = sofPassed + 1;
+    }
     if (ints & USB_INTS_HOST_CONN_DIS_BITS) {
         if (connInts < 255) connInts = connInts + 1;
         connSpeed = (usb_hw->sie_status & USB_SIE_STATUS_SPEED_BITS) >> USB_SIE_STATUS_SPEED_LSB;
@@ -838,7 +885,7 @@ void __wrap_irq_remove_handler(uint num,irq_handler_t handler) {
 
 extern "C" bool RESCUEInformation(uint8_t which,uint8_t *p) {                  // Not built in: all 0
     for (int i = 0;i < 8;i++) p[i] = 0;
-    return which >= 3 && which <= 24;
+    return which >= 3 && which <= 29;
 }
 
 extern "C" bool RESCUEStartSwitches(uint8_t *p) {

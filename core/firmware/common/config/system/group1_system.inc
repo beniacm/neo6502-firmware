@@ -135,9 +135,15 @@ GROUP 1 System
         host's interrupt in this start: data sequence errors in Parameters:0,1 (each one now fails the transfer instead
         of a panic), stick recoveries that brought the stick back in Parameter:2 and that did not in Parameter:3,
         connect interrupts in Parameter:4, Parameter:5 bits 0,1 the speed at the last of them (0 none, 1 low, 2 full),
-        bits 2,3 the line state now, bit 6 the port was held in reset through the restart, bit 7 the interrupt is
-        wrapped, the device address and endpoint of the last sequence error in Parameters:6,7. The emulator gives 0
-        for what it does not have. Sets the error flag for any other number.
+        bits 2,3 the line state now, bit 4 the USB controller was in reset when the firmware began (the boot ROM or
+        the restart reset it; always so after power on), bit 5 the port was still held in reset then, bit 6 the last
+        restart held the port in reset (then held again from the firmware's start to the port reset, history lines
+        bit 6), bit 7 the interrupt is wrapped, the device address and endpoint of the last sequence error in
+        Parameters:6,7. 25: SOFs kept from TinyUSB's switching of its shared endpoint, as 16 bit counts: while a
+        set-up was going out (Parameters:0,1), with other events in the same interrupt (2,3), with a transfer that
+        started since the last SOF (4,5), and SOFs let through (6,7). 26..29: r0..r7, two a part, where the last
+        restart's hard fault or hang was (0 for other causes). The emulator gives 0 for what it does not have. Sets
+        the error flag for any other number.
 
     FUNCTION 15 Start Switches
         *DERROR = BLDStartSwitches(DPARAMS) ? 0 : 1;
@@ -154,6 +160,7 @@ GROUP 1 System
         19 the USB controller resets the port too when it finds a device, 20..23 a wait after the port reset in 100 ms,
         24 no hub port power cycle in the recovery, 25 a system reset does not ask the sticks to write their caches,
         26 the port reset's length in 100 ms steps, 27 a restart of the firmware's own does not hold the port in reset
-        until the host starts again. Sets the error
+        until the host starts again, 28 TinyUSB's switching of its shared endpoint at a SOF as it is (unguarded).
+        Sets the error
         flag if the firmware has none (the emulator).
         

@@ -176,10 +176,10 @@ void RNDLayerRestored(void) {
 
 //
 //		API 1,14: the emulator has the store and nothing else of the firmware's build
-//		(parts 3..24, the last restart, the history of starts, the USB host: none).
+//		(parts 3..29, the last restart, the history of starts, the USB host: none).
 //
 bool BLDInformation(uint8_t which,uint8_t *p) {
-	if (which > 24) return false;
+	if (which > 29) return false;
 	for (int i = 0;i < 8;i++) p[i] = 0;
 	if (which == 0) {
 		uint32_t s = STORE_SIZE;

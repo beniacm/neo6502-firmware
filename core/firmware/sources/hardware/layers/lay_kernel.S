@@ -754,7 +754,13 @@ isr_hardfault:
         mov  sp, r0
         bx   lr
 #if NEO_RESCUE || NEO_SELFHEAL
-9:      mov  r2, sp                 @ NEO_SELFHEAL, NEO_RESCUE: the fault's frame (main stack) to
+9:      ldr  r0, =healRegs+16       @ r4..r7 as they were, r0..r3 from the frame (rescue.cpp)
+        stm  r0!, {r4-r7}
+        subs r0, #32
+        mov  r1, sp
+        ldm  r1!, {r4-r7}
+        stm  r0!, {r4-r7}
+        mov  r2, sp                 @ NEO_SELFHEAL, NEO_RESCUE: the fault's frame (main stack) to
         ldr  r0, [r2, #24]          @ rescue.cpp, which restarts the board: pc,
         ldr  r1, [r2, #20]          @ lr,
         ldr  r3, [r2, #28]          @ xpsr, on this core's stack from its top

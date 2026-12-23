@@ -519,7 +519,7 @@ start   sei
         jsr okz             ; check 53: not after mode 7 has ended
 
 ; ---- 11. API 1,14: the build. Part 0: the store's size, the same as range 0 says;
-;      part 25 is not there (error)
+;      part 30 is not there (error)
         stz PAR+0
         #api 1,14
         lda ERR
@@ -530,7 +530,7 @@ start   sei
         bne +
         dex
         bpl -
-        lda #25
+        lda #30
         sta PAR+0
         #api 1,14
         lda ERR

@@ -79,6 +79,7 @@
 #define SW_NOSYNC       0x02000000                                              // a reset: no stick cache flush first
 #define SW_RESETLONG    0x04000000                                              // port reset length in 100 ms steps
 #define SW_NOPARK       0x08000000                                              // a restart leaves the port as it is
+#define SW_RAWSOF       0x10000000                                              // TinyUSB's SOF switching unguarded
 
 #define OUT_STICK       1                                                       // How a start ended (history):
 #define OUT_STICK_HOST  2                                                       // the stick mounted at once, after
@@ -143,7 +144,7 @@ static inline void RESCUERecovered(bool ok) { (void)ok; }
 #ifdef __cplusplus
 extern "C"
 #endif
-bool RESCUEInformation(uint8_t which,uint8_t *p);                               // API 1,14 parts 3..24
+bool RESCUEInformation(uint8_t which,uint8_t *p);                               // API 1,14 parts 3..29
 #ifdef __cplusplus
 extern "C"
 #endif
