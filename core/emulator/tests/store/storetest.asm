@@ -1,11 +1,16 @@
 ; storetest.asm - tests of the unified store functions (group 12, 7..10) on the emulator.
 ; Run: neo storetest.bin@800 cold path:<dir with graphics.gfx> exitonreset
+; On the board: assemble with -D BOARD=1, make it an executable (bin/exec.zip
+; storetest.bin@800 run@800 -ostoretest.neo) and start it as autoexec.neo.
 ; Writes STORE.RES (the log below, 256 bytes) and resets. Each check writes one
 ; log entry of 4 bytes: check number, 'P' or 'F', the error byte, a spare byte.
 ; Ranges asked for are logged as entries $80+ with the 8 parameter bytes after them.
 
         .cpu "65c02"
 
+        .weak
+BOARD   = 0
+        .endweak
 CMD     = $ff00
 FUNC    = $ff01
 ERR     = $ff02
@@ -502,24 +507,18 @@ start   sei
         lda diff
         jsr okz             ; check 53: not after mode 7 has ended
 
-; ---- 11. API 1,14: the build. Part 0: the store's size (as range 0) and bit 15 on the
-;      emulator; part 3 is not there (error)
+; ---- 11. API 1,14: the build. Part 0: the store's size, the same as range 0 says;
+;      part 3 is not there (error)
         stz PAR+0
         #api 1,14
         lda ERR
         bne +
-        lda PAR+0
-        ora PAR+1
+        ldx #3
+-       lda PAR+0,x
+        cmp RAW+4,x
         bne +
-        lda PAR+2
-        cmp #2              ; $20000
-        bne +
-        lda PAR+3
-        bne +
-        lda PAR+5
-        and #$80
-        eor #$80
-        bne +
+        dex
+        bpl -
         lda #3
         sta PAR+0
         #api 1,14
@@ -541,6 +540,9 @@ start   sei
         lda #2              ; 512 bytes: log and ranges
         sta PAR+5
         #api 3,3
+        .if BOARD           ; on the board (64tass -D BOARD=1): stop here, so that
+-       bra -               ; an autoexec.neo does not run again and again
+        .endif
         #api 1,7
 -       bra -
 
